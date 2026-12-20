@@ -9,6 +9,19 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.keyframes
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.snap
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.graphics.graphicsLayer
+import com.rulvix.ui.theme.LocalReduceMotion
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -154,9 +167,18 @@ fun AuthFlowHost(
         stage = STAGE_WELCOME
     }
 
+    val reduceMotionAuth = LocalReduceMotion.current
     AnimatedContent(
         targetState = stage,
-        transitionSpec = { fadeIn(tween(260)) togetherWith fadeOut(tween(200)) },
+        transitionSpec = {
+            if (reduceMotionAuth) {
+                fadeIn(tween(120)) togetherWith fadeOut(tween(90))
+            } else {
+                val forward = targetState >= initialState
+                (fadeIn(tween(260)) + slideInHorizontally(tween(300)) { w -> if (forward) w / 10 else -w / 10 }) togetherWith
+                    (fadeOut(tween(160)) + slideOutHorizontally(tween(260)) { w -> if (forward) -w / 10 else w / 10 })
+            }
+        },
         label = "authStage",
         modifier = Modifier.fillMaxSize().background(Color.Black),
     ) { target ->
@@ -164,6 +186,11 @@ fun AuthFlowHost(
             STAGE_WELCOME -> WelcomeScreen(
                 posterUrls = posterUrls,
                 onGoogle = pickGoogle,
+                onEmail = {
+                    prefillEmail = ""
+                    notice = null
+                    stage = STAGE_SIGN_IN
+                },
                 onGuest = {
                     LocalAccountStore.startGuest(context)
                     stage = STAGE_PROFILE
@@ -174,11 +201,34 @@ fun AuthFlowHost(
                 isSignUp = target == STAGE_SIGN_UP,
                 initialEmail = prefillEmail,
                 notice = notice,
+                cloud = remember { cloudManager(context)?.isCloudConfigured() == true },
                 onSubmit = { email, password ->
-                    if (target == STAGE_SIGN_UP) {
-                        LocalAccountStore.register(context, email, password)
+                    val appCtx = context.applicationContext
+                    val manager = cloudManager(appCtx)
+                    if (manager != null && manager.isCloudConfigured()) {
+                        val result = if (target == STAGE_SIGN_UP) {
+                            manager.signUpWithEmail(email, password)
+                        } else {
+                            manager.signInWithEmail(email, password)
+                        }
+                        if (result.isSuccess) {
+                            // Keep a salted hash on the phone too, so sign-in still works offline.
+                            LocalAccountStore.register(appCtx, email, password)
+                            null
+                        } else {
+                            val err = result.exceptionOrNull()
+                            if (target == STAGE_SIGN_IN && err is java.io.IOException &&
+                                LocalAccountStore.verifyAndSignIn(appCtx, email, password)
+                            ) {
+                                null
+                            } else {
+                                err?.message ?: "Something went wrong. Try again."
+                            }
+                        }
+                    } else if (target == STAGE_SIGN_UP) {
+                        LocalAccountStore.register(appCtx, email, password)
                         null
-                    } else if (LocalAccountStore.verifyAndSignIn(context, email, password)) {
+                    } else if (LocalAccountStore.verifyAndSignIn(appCtx, email, password)) {
                         null
                     } else {
                         "Incorrect password. Try again or reset it."
@@ -191,9 +241,13 @@ fun AuthFlowHost(
                     stage = if (target == STAGE_SIGN_UP) STAGE_SIGN_IN else STAGE_SIGN_UP
                 },
                 onForgot = { email ->
-                    if (email.isNotBlank()) LocalAccountStore.forgetAccount(context, email)
                     prefillEmail = email
-                    notice = "Saved account removed. Create it again with a new password."
+                    if (cloudManager(context)?.isCloudConfigured() == true) {
+                        notice = "Password reset by e-mail is not available yet. Create a new account with another e-mail."
+                    } else {
+                        if (email.isNotBlank()) LocalAccountStore.forgetAccount(context, email)
+                        notice = "Saved account removed. Create it again with a new password."
+                    }
                     stage = STAGE_SIGN_UP
                 },
                 onBack = { stage = STAGE_WELCOME },
@@ -206,6 +260,13 @@ fun AuthFlowHost(
         }
     }
 }
+
+private fun cloudManager(context: android.content.Context): com.rulvix.data.sync.supabase.SupabaseSyncManager? =
+    try {
+        com.rulvix.data.sync.supabase.SupabaseSyncManager.getInstance(context.applicationContext)
+    } catch (_: Throwable) {
+        null
+    }
 
 /**
  * Opens Android's own account chooser filtered to Google accounts. It needs no extra permission and
@@ -241,6 +302,7 @@ fun rememberGoogleAccountPicker(onResult: (email: String?, failed: Boolean) -> U
 fun WelcomeScreen(
     posterUrls: List<String>,
     onGoogle: () -> Unit,
+    onEmail: () -> Unit,
     onGuest: () -> Unit,
 ) {
     Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
@@ -301,6 +363,13 @@ fun WelcomeScreen(
             )
             Spacer(Modifier.height(12.dp))
             AuthButton(
+                text = "Continue with Email",
+                onClick = onEmail,
+                container = NetflixRed,
+                contentColor = Color.White,
+            )
+            Spacer(Modifier.height(12.dp))
+            AuthButton(
                 text = "Continue as Guest",
                 onClick = onGuest,
                 container = Color(0x66808080),
@@ -325,24 +394,51 @@ private fun AuthButton(
     contentColor: Color,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    loading: Boolean = false,
     leading: (@Composable () -> Unit)? = null,
 ) {
+    val reduce = LocalReduceMotion.current
+    val source = remember { MutableInteractionSource() }
+    val pressed by source.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed && !reduce) 0.97f else 1f,
+        animationSpec = if (reduce) snap() else spring(dampingRatio = 0.55f, stiffness = 650f),
+        label = "authButtonScale",
+    )
     Row(
         modifier = modifier
             .fillMaxWidth()
             .height(52.dp)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
             .clip(RoundedCornerShape(6.dp))
             .background(if (enabled) container else container.copy(alpha = 0.5f))
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .clickable(
+                interactionSource = source,
+                indication = null,
+                enabled = enabled && !loading,
+                role = Role.Button,
+                onClick = onClick,
+            )
             .padding(horizontal = 16.dp),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (leading != null) {
-            leading()
-            Spacer(Modifier.size(10.dp))
+        if (loading) {
+            CircularProgressIndicator(
+                modifier = Modifier.size(22.dp),
+                color = contentColor,
+                strokeWidth = 2.dp,
+            )
+        } else {
+            if (leading != null) {
+                leading()
+                Spacer(Modifier.size(10.dp))
+            }
+            Text(text = text, color = contentColor, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
         }
-        Text(text = text, color = contentColor, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
     }
 }
 
@@ -352,7 +448,8 @@ fun NetflixAuthScreen(
     isSignUp: Boolean,
     initialEmail: String,
     notice: String?,
-    onSubmit: (email: String, password: String) -> String?,
+    cloud: Boolean,
+    onSubmit: suspend (email: String, password: String) -> String?,
     onSuccess: () -> Unit,
     onSwitchMode: (email: String) -> Unit,
     onForgot: (email: String) -> Unit,
@@ -382,7 +479,7 @@ fun NetflixAuthScreen(
         if (emailError != null || passwordError != null || confirmError != null) return
         busy = true
         scope.launch {
-            val error = withContext(Dispatchers.Default) { onSubmit(e, password) }
+            val error = try { onSubmit(e, password) } catch (t: Exception) { t.message ?: "Something went wrong. Try again." }
             busy = false
             if (error == null) onSuccess() else passwordError = error
         }
@@ -418,7 +515,7 @@ fun NetflixAuthScreen(
         if (isSignUp) {
             Spacer(Modifier.height(6.dp))
             Text(
-                text = "Add your Gmail and a password you will use to sign in. Next you set up your profile.",
+                text = "Use your email and a password. Your profiles, PINs and watch history are saved to your account so they follow you.",
                 color = Color(0xFFB3B3B3),
                 fontSize = 14.sp,
             )
@@ -432,7 +529,7 @@ fun NetflixAuthScreen(
         AuthField(
             value = email,
             onValueChange = { email = it; emailError = null },
-            label = "Gmail",
+            label = "Email",
             error = emailError,
             keyboardType = KeyboardType.Email,
             imeAction = ImeAction.Next,
@@ -472,7 +569,8 @@ fun NetflixAuthScreen(
         }
         Spacer(Modifier.height(24.dp))
         AuthButton(
-            text = if (busy) "Please wait..." else if (isSignUp) "Continue" else "Sign In",
+            text = if (isSignUp) "Continue" else "Sign In",
+            loading = busy,
             onClick = { submit() },
             container = NetflixRed,
             contentColor = Color.White,
@@ -507,7 +605,7 @@ fun NetflixAuthScreen(
         }
         Spacer(Modifier.height(16.dp))
         Text(
-            text = "Your account is saved only on this phone. Your password is stored as a hash, never as plain text.",
+            text = if (cloud) "Your account is stored securely in the cloud. Your password is never saved as plain text." else "Your account is saved only on this phone. Your password is stored as a hash, never as plain text.",
             color = Color(0xFF6E6E6E),
             fontSize = 12.sp,
             textAlign = TextAlign.Center,
@@ -553,7 +651,26 @@ private fun AuthField(
     trailing: (@Composable () -> Unit)? = null,
     onDone: (() -> Unit)? = null,
 ) {
-    Column {
+    val reduce = LocalReduceMotion.current
+    val shake = remember { Animatable(0f) }
+    LaunchedEffect(error) {
+        if (error != null && !reduce) {
+            shake.snapTo(0f)
+            shake.animateTo(
+                targetValue = 0f,
+                animationSpec = keyframes {
+                    durationMillis = 300
+                    0f at 0
+                    -14f at 50
+                    12f at 110
+                    -8f at 170
+                    4f at 230
+                    0f at 300
+                },
+            )
+        }
+    }
+    Column(modifier = Modifier.graphicsLayer { translationX = shake.value }) {
         TextField(
             value = value,
             onValueChange = onValueChange,

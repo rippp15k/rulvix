@@ -104,7 +104,8 @@ Requirements: Android 8.0 (API 26) or newer, about 3 GB RAM or more recommended,
 
 ### Profiles and accounts
 - Multiple local profiles with optional PIN lock and 24 original, code-drawn avatars.
-- Welcome flow with **Continue with Google** or **Continue as Guest**.
+- Welcome flow with **Continue with Email**, **Continue with Google** or **Continue as Guest**, and a **Sign Out** button in App Settings and on the profile chooser.
+- PIN unlock with an animated verify sequence (boxes, progress ring, success burst).
 - Google Sign-In through Android Credential Manager, with an optional Supabase session for cloud sync.
 
 ### Plugins
@@ -231,8 +232,9 @@ Cloud sync is optional and disabled unless `SUPABASE_URL` and `SUPABASE_ANON_KEY
 
 1. Create a free Supabase project and run [docs/supabase_schema.sql](docs/supabase_schema.sql) in the SQL editor (tables, row-level security and the `merge_user_settings` function).
 2. Enable the **Google** provider in Supabase, paste your Web client ID and turn **Skip nonce checks** on.
+   For e-mail + password accounts, keep the **Email** provider enabled and turn **Confirm email** OFF (*Authentication > Providers > Email*), otherwise sign-up cannot return a session.
 3. Add the two Supabase secrets to GitHub and rebuild.
-4. Sign in with Google in the app. Your watchlist and settings are synced to your account.
+4. Sign in with e-mail + password or Google in the app. Your profiles, PINs, watchlist and history are synced to your account.
 
 Sign Out also ends the Supabase session. This feature is currently in beta.
 

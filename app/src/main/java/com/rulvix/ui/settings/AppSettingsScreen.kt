@@ -151,6 +151,8 @@ fun AppSettingsScreen(
             Spacer(Modifier.height(10.dp))
             Row1(Icons.Filled.Description, "Credits", external = true) { openUrl(context, "$REPO_URL#credits") }
 
+            Spacer(Modifier.height(28.dp))
+            com.rulvix.ui.auth.SignOutSection()
             Spacer(Modifier.height(140.dp).navigationBarsPadding())
         }
     }

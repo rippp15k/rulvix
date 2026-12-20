@@ -58,6 +58,75 @@ class SupabaseAuthClient(
         }
     }
 
+    /**
+     * E-mail + password sign-in/sign-up against Supabase Auth.
+     * Returns [Result.failure] with an [IllegalStateException] whose message is already user-friendly
+     * for the common cases (wrong password, account exists, e-mail confirmation required).
+     */
+    suspend fun signInWithPassword(email: String, password: String): Result<SupabaseSession> =
+        passwordRequest("$supabaseUrl/auth/v1/token?grant_type=password", email, password, isSignUp = false)
+
+    suspend fun signUpWithPassword(email: String, password: String): Result<SupabaseSession> =
+        passwordRequest("$supabaseUrl/auth/v1/signup", email, password, isSignUp = true)
+
+    private suspend fun passwordRequest(
+        url: String,
+        email: String,
+        password: String,
+        isSignUp: Boolean,
+    ): Result<SupabaseSession> = withContext(Dispatchers.IO) {
+        try {
+            val body = kotlinx.serialization.json.buildJsonObject {
+                put("email", kotlinx.serialization.json.JsonPrimitive(email))
+                put("password", kotlinx.serialization.json.JsonPrimitive(password))
+            }.toString()
+            val request = Request.Builder()
+                .url(url)
+                .header("apikey", anonKey)
+                .header("Content-Type", "application/json")
+                .post(body.toRequestBody(jsonMediaType))
+                .build()
+            httpClient.newCall(request).execute().use { response ->
+                updateClockSkew(response.header("Date"))
+                val raw = response.body?.string() ?: ""
+                if (!response.isSuccessful) {
+                    val lower = raw.lowercase(Locale.ROOT)
+                    val message = when {
+                        lower.contains("already registered") || lower.contains("user_already_exists") ->
+                            "This email already has an account. Sign in instead."
+                        lower.contains("invalid login") || lower.contains("invalid_credentials") ->
+                            "Incorrect email or password."
+                        lower.contains("email not confirmed") || lower.contains("email_not_confirmed") ->
+                            "Email confirmation is still ON in Supabase. Turn off Confirm email in Authentication > Providers > Email."
+                        lower.contains("weak_password") || lower.contains("at least") ->
+                            "Password is too weak. Use at least 6 characters."
+                        lower.contains("rate limit") || response.code == 429 ->
+                            "Too many attempts. Wait a minute and try again."
+                        else -> "Sign in failed [HTTP ${response.code}]"
+                    }
+                    return@withContext Result.failure(IllegalStateException(message))
+                }
+                val parsed = json.parseToJsonElement(raw)
+                val hasToken = (parsed as? kotlinx.serialization.json.JsonObject)?.containsKey("access_token") == true
+                if (!hasToken) {
+                    // Sign-up succeeded but Supabase wants the e-mail confirmed first, so no session came back.
+                    return@withContext Result.failure(
+                        IllegalStateException(
+                            if (isSignUp) "Email confirmation is ON in Supabase. Turn off Confirm email in Authentication > Providers > Email, then try again."
+                            else "Sign in failed."
+                        )
+                    )
+                }
+                val tokenResp = json.decodeFromString<SupabaseAuthTokenResponse>(raw)
+                Result.success(mapToSession(tokenResp))
+            }
+        } catch (e: IOException) {
+            Result.failure(IOException("No connection. Check your internet and try again.", e))
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
     suspend fun refreshSession(refreshToken: String): Result<SupabaseSession> = withContext(Dispatchers.IO) {
         try {
             val reqBody = SupabaseRefreshTokenRequest(refreshToken = refreshToken)

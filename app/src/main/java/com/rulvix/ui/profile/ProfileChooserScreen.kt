@@ -307,7 +307,11 @@ fun ProfileChooserScreen(
                     }
                 }
             }
-            Spacer(Modifier.height(24.dp))
+            if (!editMode && pickedId == null) {
+                Spacer(Modifier.height(4.dp))
+                com.rulvix.ui.auth.SignOutSection()
+            }
+            Spacer(Modifier.height(16.dp))
         }
 
         if (canGoBack) {

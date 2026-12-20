@@ -410,7 +410,7 @@ fun AppearanceSettingsPage(
 
         OpenSettingsToggleRow(
             title = "Reduce motion",
-            subtitle = "Disables intense physics-based spring animations",
+            subtitle = "Turns off extra animations (PIN effect, springs, slide transitions) so the app runs smoother on 2 GB RAM phones. Off by default.",
             checked = reduceMotion,
             onCheckedChange = { viewModel.setReduceMotion(it) },
             hazeState = hazeState

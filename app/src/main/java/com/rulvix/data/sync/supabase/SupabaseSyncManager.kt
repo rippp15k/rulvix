@@ -293,6 +293,33 @@ class SupabaseSyncManager private constructor(
         result
     }
 
+    /** True when the build has Supabase credentials (cloud accounts and sync can be used). */
+    fun isCloudConfigured(): Boolean =
+        com.rulvix.core.BuildConfig.SUPABASE_URL.isNotBlank() && com.rulvix.core.BuildConfig.SUPABASE_ANON_KEY.isNotBlank()
+
+    /** Signs into the cloud account with e-mail and password, then pulls profiles, PINs and history. */
+    suspend fun signInWithEmail(email: String, password: String): Result<SupabaseSession> = withContext(Dispatchers.IO) {
+        if (!isCloudConfigured()) return@withContext Result.failure(IllegalStateException("Cloud sync is not configured"))
+        adoptSession(authClient.signInWithPassword(email, password))
+    }
+
+    /** Creates a cloud account (e-mail confirmation must be OFF in Supabase) and signs into it. */
+    suspend fun signUpWithEmail(email: String, password: String): Result<SupabaseSession> = withContext(Dispatchers.IO) {
+        if (!isCloudConfigured()) return@withContext Result.failure(IllegalStateException("Cloud sync is not configured"))
+        adoptSession(authClient.signUpWithPassword(email, password))
+    }
+
+    private suspend fun adoptSession(result: Result<SupabaseSession>): Result<SupabaseSession> {
+        result.onSuccess { session ->
+            sessionGeneration.incrementAndGet()
+            currentSessionCache = session
+            preferencesRepository.setSupabaseSession(session)
+            preferencesRepository.setSupabaseCloudSyncEnabled(true)
+            scope.launch { triggerSafeMergeAndSync(session, mergePreExistingLocal = true) }
+        }
+        return result
+    }
+
     suspend fun signOut(): Result<Unit> = withContext(Dispatchers.IO) {
         sessionGeneration.incrementAndGet()
         hasPendingDirtySync.set(false)

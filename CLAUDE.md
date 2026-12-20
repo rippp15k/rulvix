@@ -54,3 +54,11 @@ Legacy class names such as `EuthopiarApp` are intentionally kept; do not mass-re
 - Real Google Sign-In uses Credential Manager (`ui/auth/GoogleSignIn.kt`). It needs the OAuth **Web** client ID in `app/src/main/res/values/google_auth.xml`; if it is empty the app falls back to the phone's account picker.
 - Google Cloud also needs an **Android** OAuth client (package `com.rulvix` + SHA-1 of the signing key CI uses).
 - Sign Out lives at the bottom of the Profile sheet (`ProfileSheet.kt`); it sets `LocalAccountStore.signedOut`, which makes `AppNavHost` show the Welcome flow again without redoing profile creation.
+
+## E-mail accounts, PIN effect, reduce motion (v42)
+
+- E-mail + password accounts use Supabase Auth (`SupabaseAuthClient.signInWithPassword/signUpWithPassword`, wrapped by `SupabaseSyncManager.signInWithEmail/signUpWithEmail`). Supabase must have **Confirm email OFF**. A salted PBKDF2 hash is also kept locally so sign-in works offline. Password reset by e-mail is not available (needs custom SMTP).
+- Profiles (including `pinHash`) already sync through `SupabaseSyncManager`, so PINs follow the account.
+- `SignOutSection` (`ui/auth/SignOutUi.kt`) is shown at the bottom of App Settings and on the profile chooser.
+- `DetroitProfileUnlockDialog` runs the PIN sequence from `ui/profile/PinOtpEffects.kt` (ENTER -> SCATTER -> VERIFY -> SUCCESS). With *Reduce motion* ON it unlocks immediately.
+- *Reduce motion* lives in Settings > Appearance, default OFF (`PreferencesRepository.reduceMotion`, provided as `LocalReduceMotion`).

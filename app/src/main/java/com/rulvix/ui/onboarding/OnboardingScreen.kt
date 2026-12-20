@@ -1737,7 +1737,7 @@ private fun OnboardingPage2Profile(
                     avatarSection()
                     Spacer(modifier = Modifier.height(Dimens.spacing24))
                     fieldsSection()
-                    Spacer(modifier = Modifier.height(Dimens.spacing96))
+                    Spacer(modifier = Modifier.height(Dimens.spacing96 + Dimens.spacing48))
                 }
             }
         }
@@ -1750,7 +1750,7 @@ private fun OnboardingPage2Profile(
                 .background(
                     Brush.verticalGradient(
                         0.0f to Color.Transparent,
-                        0.4f to pageBgColor.copy(alpha = 0.85f),
+                        0.3f to pageBgColor.copy(alpha = 0.96f),
                         1.0f to pageBgColor,
                     ),
                 )
@@ -2340,7 +2340,7 @@ private fun OnboardingPage3Customize(
                 .background(
                     Brush.verticalGradient(
                         0.0f to Color.Transparent,
-                        0.4f to pageBgColor.copy(alpha = 0.85f),
+                        0.3f to pageBgColor.copy(alpha = 0.96f),
                         1.0f to pageBgColor,
                     ),
                 )

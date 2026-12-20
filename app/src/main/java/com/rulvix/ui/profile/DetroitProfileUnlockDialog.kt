@@ -53,6 +53,7 @@ import com.rulvix.ui.theme.adaptiveHorizontalSafePadding
 import com.rulvix.ui.theme.euthopiarGlassCard
 import com.rulvix.ui.theme.rememberWindowDimensions
 import dev.chrisbanes.haze.HazeState
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
@@ -78,6 +79,26 @@ fun DetroitProfileUnlockDialog(
     val coroutineScope = rememberCoroutineScope()
     val dialogAnim = remember { Animatable(if (reduceMotion) 1f else 0f) }
     var isClosing by remember { mutableStateOf(false) }
+    var phase by remember { mutableStateOf(PinPhase.ENTER) }
+    var sequenceDone by remember { mutableStateOf(false) }
+
+    LaunchedEffect(phase) {
+        when (phase) {
+            PinPhase.SCATTER -> {
+                delay(620)
+                phase = PinPhase.VERIFY
+            }
+            PinPhase.VERIFY -> {
+                delay(1050)
+                phase = PinPhase.SUCCESS
+            }
+            PinPhase.SUCCESS -> {
+                delay(1000)
+                sequenceDone = true
+            }
+            PinPhase.ENTER -> Unit
+        }
+    }
 
     LaunchedEffect(revealReady, reduceMotion) {
         if (!revealReady) {
@@ -105,7 +126,12 @@ fun DetroitProfileUnlockDialog(
         }
     }
 
+    LaunchedEffect(sequenceDone) {
+        if (sequenceDone) animateDismiss { onUnlocked() }
+    }
+
     fun onDigitPress(digit: String) {
+        if (phase != PinPhase.ENTER) return
         if (isError) {
             isError = false
             errorMessage = null
@@ -125,7 +151,11 @@ fun DetroitProfileUnlockDialog(
                     try {
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                     } catch (_: Exception) {}
-                    animateDismiss { onUnlocked() }
+                    if (reduceMotion) {
+                        animateDismiss { onUnlocked() }
+                    } else {
+                        phase = PinPhase.SCATTER
+                    }
                 } else {
                     isError = true
                     errorMessage = "Wrong PIN. Try again."
@@ -141,6 +171,7 @@ fun DetroitProfileUnlockDialog(
     }
 
     fun onBackspacePress() {
+        if (phase != PinPhase.ENTER) return
         if (isError) {
             isError = false
             errorMessage = null
@@ -220,16 +251,23 @@ fun DetroitProfileUnlockDialog(
                             )
                             Spacer(modifier = Modifier.height(Dimens.spacing4))
                             Text(
-                                text = "Enter 4-digit PIN",
+                                text = when (phase) {
+                                    PinPhase.ENTER -> "Enter 4-digit PIN"
+                                    PinPhase.SCATTER, PinPhase.VERIFY -> "Verifying\u2026"
+                                    PinPhase.SUCCESS -> "Access Granted"
+                                },
                                 style = AppGlassTypography.sheetSubtitle,
                                 textAlign = TextAlign.Center,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                             Spacer(modifier = Modifier.height(Dimens.spacing12))
-                            PinDots(
-                                pinLength = enteredPin.length,
-                                isError = isError
+                            PinOtpStage(
+                                pin = enteredPin,
+                                isError = isError,
+                                phase = phase,
+                                boxSize = 42.dp,
+                                stageHeight = 84.dp,
                             )
                             if (errorMessage != null) {
                                 Spacer(modifier = Modifier.height(Dimens.spacing8))
@@ -267,7 +305,9 @@ fun DetroitProfileUnlockDialog(
                             onDigitClick = ::onDigitPress,
                             onBackspaceClick = ::onBackspacePress,
                             buttonSize = Dimens.spacing48,
-                            modifier = Modifier.weight(1.05f)
+                            modifier = Modifier
+                                .weight(1.05f)
+                                .graphicsLayer { alpha = if (phase == PinPhase.ENTER) 1f else 0.25f }
                         )
                     }
                 } else {
@@ -298,7 +338,11 @@ fun DetroitProfileUnlockDialog(
                         Spacer(modifier = Modifier.height(Dimens.spacing4))
 
                         Text(
-                            text = "Enter 4-digit PIN to access",
+                            text = when (phase) {
+                                PinPhase.ENTER -> "Enter 4-digit PIN to access"
+                                PinPhase.SCATTER, PinPhase.VERIFY -> "Verifying\u2026"
+                                PinPhase.SUCCESS -> "Access Granted"
+                            },
                             style = AppGlassTypography.sheetSubtitle,
                             textAlign = TextAlign.Center,
                             maxLines = 1,
@@ -307,9 +351,10 @@ fun DetroitProfileUnlockDialog(
 
                         Spacer(modifier = Modifier.height(Dimens.spacing20))
 
-                        PinDots(
-                            pinLength = enteredPin.length,
-                            isError = isError
+                        PinOtpStage(
+                            pin = enteredPin,
+                            isError = isError,
+                            phase = phase,
                         )
 
                         if (errorMessage != null) {
@@ -328,7 +373,8 @@ fun DetroitProfileUnlockDialog(
                         PinKeypad(
                             onDigitClick = ::onDigitPress,
                             onBackspaceClick = ::onBackspacePress,
-                            buttonSize = Dimens.spacing64
+                            buttonSize = Dimens.spacing64,
+                            modifier = Modifier.graphicsLayer { alpha = if (phase == PinPhase.ENTER) 1f else 0.25f }
                         )
 
                         Spacer(modifier = Modifier.height(Dimens.spacing16))
