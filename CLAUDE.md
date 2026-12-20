@@ -21,7 +21,7 @@ Legacy class names such as `EuthopiarApp` are intentionally kept; do not mass-re
 ## Build and release
 
 - CI: `.github/workflows/build-apk.yml` (push to `main` or manual). Version = `2.0.<run number>`, `versionCode = 100 + run number`.
-- Releases are published only if signing secrets exist; the in-app updater reads `RipppXyz/rulvix-` releases.
+- Releases are published only if signing secrets exist; the in-app updater reads the releases of the repository CI runs in (`UPDATE_OWNER` / `UPDATE_REPO` are written to `local.properties` by CI; currently `rippp15k/rulvix`).
 - Required secret: `TMDB_API_KEY`. Optional (needed for updates): `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD`.
 - When delivering zips, put files at the zip root and compare `git ls-files` against files on disk (`.gitignore` hides png/jpg/html/zip/apk outside whitelisted folders).
 

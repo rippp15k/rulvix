@@ -6,10 +6,10 @@ This guide takes you from a fresh GitHub account to an installed, auto-updating 
 
 | Item | Value |
 | --- | --- |
-| JDK | 17 |
-| Gradle | 8.10.2 (use the included wrapper) |
-| Android Gradle Plugin | 8.7.3 |
-| Kotlin | 2.0.21 |
+| JDK | 21 |
+| Gradle | 9.8.1 (use the included wrapper) |
+| Android Gradle Plugin | 9.5.3 |
+| Kotlin | 2.5.0 |
 | compileSdk / minSdk | 36 / 26 |
 | ABIs | `arm64-v8a`, `armeabi-v7a` |
 
@@ -17,17 +17,18 @@ You do **not** need Android Studio if you build with GitHub Actions.
 
 ## 2. Create the repository
 
-1. Create a new repository on GitHub (the app expects `RipppXyz/rulvix-`; if you use another name, change `GITHUB_OWNER` and
-   `GITHUB_REPO` in `app/src/main/java/com/rulvix/data/update/AppUpdateManager.kt`).
-2. Upload the project files to the `main` branch. In GitHub Codespaces:
+1. Create a new repository on GitHub (any name works: CI writes the owner and name into the build, so the in-app updater follows your repository automatically).
+2. Upload the project files to the `main` branch. From a phone, the easiest way is the `drop/` folder: upload a `.zip` (files at the zip root, without `.github/` and `core/libs/`) into `drop/` on github.com. The `apply-zip.yml` workflow unzips it, commits the result and starts the build. It only adds and overwrites files, it never deletes. With Codespaces or a PC you can use plain `git` instead:
 
    ```bash
    git pull
-   unzip -o Rulvix-v4.zip && rm Rulvix-v4.zip
+   unzip -o Rulvix-vN.zip && rm Rulvix-vN.zip
    git add -A
    git commit -m "Update project"
    git push
    ```
+
+The folder `core/libs/` (closed-source engine binaries) must exist in the repository, otherwise the build fails.
 
 ## 3. Add secrets
 
@@ -40,6 +41,9 @@ You do **not** need Android Studio if you build with GitHub Actions.
 | `KEYSTORE_PASSWORD` | for releases | Keystore password |
 | `KEY_ALIAS` | for releases | Key alias |
 | `KEY_PASSWORD` | for releases | Key password |
+| `GOOGLE_WEB_CLIENT_ID` | for Google Sign-In | OAuth **Web** client ID |
+| `SUPABASE_URL` | for cloud sync | Supabase project URL |
+| `SUPABASE_ANON_KEY` | for cloud sync | Supabase anon key |
 
 Create a keystore once and keep it safe (if you lose it, users must uninstall to update):
 
@@ -48,7 +52,7 @@ keytool -genkeypair -keystore my.jks -alias rulvix -keyalg RSA -keysize 2048 -va
 base64 -w0 my.jks      # paste the output into KEYSTORE_BASE64
 ```
 
-Never commit the `.jks` file (it is git-ignored).
+Never commit the `.jks` file (it is git-ignored). After the first signed build, add the SHA-1 printed in the **Print SHA-1** step to your Google Cloud Android OAuth client.
 
 ## 4. Build
 
@@ -65,7 +69,7 @@ Versioning is automatic: `versionName = 2.0.<run number>` and `versionCode = 100
 ## 6. Local build (optional)
 
 ```bash
-echo "TMDB_API_KEY=your_key_here" >> local.properties
+printf "TMDB_API_KEY=your_key_here\nUPDATE_OWNER=your_user\nUPDATE_REPO=your_repo\n" >> local.properties
 ./gradlew :app:assembleRelease
 # output: app/build/outputs/apk/release/
 ```

@@ -62,7 +62,7 @@ import com.rulvix.ui.settings.pages.StorageSettingsPage
 import com.rulvix.ui.settings.pages.UpdateSettingsPage
 
 private val Gray = Color(0xFF232323)
-private const val REPO_URL = "https://github.com/RipppXyz/rulvix-"
+private const val REPO_URL = "https://github.com/rippp15k/rulvix"
 
 /**
  * One scrolling "App Settings" page like the reference app. Every settings group (Appearance, Video Playback,

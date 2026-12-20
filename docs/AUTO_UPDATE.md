@@ -9,7 +9,7 @@
 
 ## How the app finds an update
 
-`AppUpdateManager` calls the GitHub API for `RipppXyz/rulvix-` (`releases/latest`), compares the tag with the installed
+`AppUpdateManager` calls the GitHub API for the repository it was built from (`releases/latest`; owner and name come from `UPDATE_OWNER` / `UPDATE_REPO`, which CI writes to `local.properties`), compares the tag with the installed
 `versionName`, and picks the first `.apk` asset. If a newer version exists:
 
 * a red badge appears on the bell icon in the Home header;
