@@ -1,0 +1,41 @@
+name: Apply zip
+
+# Upload a zip into the drop/ folder: it is unzipped over the repo (skipping .github/), committed,
+# and a build is started. It only adds/overwrites files, it never deletes.
+on:
+  push:
+    branches: [ main, master ]
+    paths: [ 'drop/*.zip' ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: write
+
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Unzip every zip in drop
+        run: |
+          for ZIP in drop/*.zip; do
+            echo "Applying $ZIP"
+            unzip -o -q "$ZIP" -x ".github/*" -d .
+          done
+          rm -f drop/*.zip
+
+      - name: Commit
+        run: |
+          git config user.name "${{ github.repository_owner }}"
+          git config user.email "${{ github.repository_owner }}@users.noreply.github.com"
+          git add -A
+          git commit -m "Apply update" || echo "Nothing to commit"
+          git push
+
+      - name: Start build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run build-apk.yml --ref "${{ github.ref_name }}"
