@@ -1,5 +1,14 @@
 package com.rulvix.ui.auth
 
+import androidx.compose.material.icons.outlined.Key
+import androidx.compose.material.icons.outlined.Email
+import androidx.compose.material.icons.Icons
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -325,58 +334,88 @@ fun TwoFactorChallenge(
     }
 
     FlowScaffold(onBack = onCancel) {
-        if (!useEmail) {
-            OtpCodeEntry(
-                title = "Authenticator code",
-                subtitle = "Open your authenticator app and enter the 6-digit code for Rulvix.",
-                onVerify = { code ->
-                    val r = mgr!!.authClient.verifyTotp(session.accessToken, info.verifiedTotpFactorId!!, code)
-                    if (r.isSuccess) {
-                        verified = r.getOrNull()
-                        null
-                    } else {
-                        r.exceptionOrNull()?.message ?: "Wrong code. Try again."
+        AnimatedContent(
+            targetState = if (!useEmail) 0 else if (sent) 1 else 2,
+            transitionSpec = {
+                (fadeIn(tween(240, delayMillis = 60)) + slideInVertically(tween(300)) { it / 14 }) togetherWith
+                    fadeOut(tween(120))
+            },
+            label = "secondStepMethod",
+        ) { mode ->
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                when (mode) {
+                    0 -> OtpCodeEntry(
+                        title = "Authenticator code",
+                        subtitle = "Open your authenticator app and enter the 6-digit code for Rulvix.",
+                        onVerify = { code ->
+                            val r = mgr!!.authClient.verifyTotp(session.accessToken, info.verifiedTotpFactorId!!, code)
+                            if (r.isSuccess) {
+                                verified = r.getOrNull()
+                                null
+                            } else {
+                                r.exceptionOrNull()?.message ?: "Wrong code. Try again."
+                            }
+                        },
+                        onSuccess = { verified?.let(onVerified) },
+                    )
+
+                    1 -> OtpCodeEntry(
+                        title = "Check your email",
+                        subtitle = "We sent a 6-digit code to ${maskEmail(email)}.",
+                        onVerify = { code ->
+                            val r = mgr!!.authClient.verifyEmailCode(email, code, "email")
+                            if (r.isSuccess) {
+                                verified = r.getOrNull()
+                                null
+                            } else {
+                                r.exceptionOrNull()?.message ?: "Wrong code. Try again."
+                            }
+                        },
+                        onSuccess = { verified?.let(onVerified) },
+                        onResend = { mgr!!.authClient.sendEmailCode(email).exceptionOrNull()?.message },
+                    )
+
+                    else -> {
+                        Text("Email code", color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Bold)
+                        Spacer(Modifier.height(12.dp))
+                        Text(
+                            text = sendError ?: "Sending a code to ${maskEmail(email)}\u2026",
+                            color = if (sendError != null) Color(0xFFFF6B6B) else GreyText,
+                            fontSize = 14.sp,
+                            textAlign = TextAlign.Center,
+                        )
                     }
-                },
-                onSuccess = { verified?.let(onVerified) },
-            )
-        } else if (sent) {
-            OtpCodeEntry(
-                title = "Check your email",
-                subtitle = "We sent a 6-digit code to $email.",
-                onVerify = { code ->
-                    val r = mgr!!.authClient.verifyEmailCode(email, code, "email")
-                    if (r.isSuccess) {
-                        verified = r.getOrNull()
-                        null
-                    } else {
-                        r.exceptionOrNull()?.message ?: "Wrong code. Try again."
-                    }
-                },
-                onSuccess = { verified?.let(onVerified) },
-                onResend = { mgr!!.authClient.sendEmailCode(email).exceptionOrNull()?.message },
-            )
-        } else {
-            Text("Email code", color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Bold)
-            Spacer(Modifier.height(12.dp))
-            Text(
-                text = sendError ?: "Sending a code to $email\u2026",
-                color = if (sendError != null) Color(0xFFFF6B6B) else GreyText,
-                fontSize = 14.sp,
-                textAlign = TextAlign.Center,
-            )
+                }
+            }
         }
         if (hasTotp && info.emailTwoFactor) {
-            Spacer(Modifier.height(24.dp))
+            Spacer(Modifier.height(28.dp))
             Text(
-                text = if (useEmail) "Use authenticator app instead" else "Email me a code instead",
-                color = NetflixRed,
-                fontSize = 14.sp,
+                text = "OTHER WAYS TO VERIFY",
+                color = Color(0xFF6F6F6F),
+                fontSize = 11.sp,
                 fontWeight = FontWeight.SemiBold,
-                modifier = Modifier
-                    .clickable { useEmail = !useEmail }
-                    .padding(12.dp),
+                letterSpacing = 1.2.sp,
+                modifier = Modifier.fadeUpIn(3),
             )
+            Spacer(Modifier.height(10.dp))
+            if (useEmail) {
+                AuthMethodTile(
+                    icon = Icons.Outlined.Key,
+                    title = "Use authenticator app",
+                    subtitle = "Enter the code from your authenticator app",
+                    onClick = { useEmail = false },
+                    modifier = Modifier.fadeUpIn(4),
+                )
+            } else {
+                AuthMethodTile(
+                    icon = Icons.Outlined.Email,
+                    title = "Email me a code",
+                    subtitle = "We'll send a 6-digit code to ${maskEmail(email)}",
+                    onClick = { useEmail = true },
+                    modifier = Modifier.fadeUpIn(4),
+                )
+            }
         }
     }
 }

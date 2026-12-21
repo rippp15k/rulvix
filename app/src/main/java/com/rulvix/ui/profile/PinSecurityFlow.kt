@@ -249,7 +249,7 @@ fun PinDoneDialog(message: String, onFinished: () -> Unit) {
                     )
                 }
                 Spacer(Modifier.height(18.dp))
-                Text(message, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                com.rulvix.ui.auth.ShinyText(text = message, color = DoneGreen, fontSize = 19)
             }
         }
     }

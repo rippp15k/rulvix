@@ -423,6 +423,7 @@ fun WelcomeScreen(
                 fontSize = 34.sp,
                 fontWeight = FontWeight.Black,
                 letterSpacing = 3.sp,
+                modifier = Modifier.fadeUpIn(0),
             )
             Spacer(Modifier.height(10.dp))
             Text(
@@ -431,9 +432,11 @@ fun WelcomeScreen(
                 fontSize = 20.sp,
                 fontWeight = FontWeight.Bold,
                 textAlign = TextAlign.Center,
+                modifier = Modifier.fadeUpIn(1),
             )
             Spacer(Modifier.height(22.dp))
             AuthButton(
+                modifier = Modifier.fadeUpIn(2),
                 text = "Continue with Google",
                 onClick = onGoogle,
                 container = Color.White,
@@ -451,6 +454,7 @@ fun WelcomeScreen(
             OrDivider()
             Spacer(Modifier.height(16.dp))
             AuthButton(
+                modifier = Modifier.fadeUpIn(3),
                 text = "Continue with Email",
                 onClick = onEmail,
                 container = NetflixRed,
@@ -458,6 +462,7 @@ fun WelcomeScreen(
             )
             Spacer(Modifier.height(24.dp))
             AuthButton(
+                modifier = Modifier.fadeUpIn(4),
                 text = "Continue as Guest",
                 onClick = onGuest,
                 container = Color(0x66808080),

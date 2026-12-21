@@ -493,6 +493,10 @@ private fun ProfileEditorScreen(
 ) {
     val context = LocalContext.current
     val manager = remember { ProfileManager.getInstance(context) }
+    // `target` is only the profile as it was when this page opened. Read the live copy so changes made
+    // here (like a new PIN) show up at once and are never overwritten with stale data.
+    val allProfiles by manager.profiles.collectAsState()
+    val liveTarget = target?.let { t -> allProfiles.firstOrNull { it.id == t.id } ?: t }
     val isNew = target == null
     var name by remember { mutableStateOf(target?.name ?: "") }
     var avatarId by remember { mutableStateOf(target?.avatarId ?: defaultAvatarPresets[existingCount % defaultAvatarPresets.size].id) }
@@ -504,7 +508,7 @@ private fun ProfileEditorScreen(
     var showPin by remember { mutableStateOf(false) }
 
     fun persistEdit() {
-        val t = target ?: return
+        val t = liveTarget ?: return
         if (name.isBlank()) return
         val updated = t.copy(
             name = name.trim(),
@@ -667,7 +671,7 @@ private fun ProfileEditorScreen(
                     Spacer(Modifier.height(10.dp))
                     EditorRow(
                         title = "Profile lock",
-                        subtitle = if (target?.isPinLocked == true) "Locked with a 4-digit PIN" else "Add a 4-digit PIN to this profile",
+                        subtitle = if (liveTarget?.isPinLocked == true) "Locked with a 4-digit PIN" else "Add a 4-digit PIN to this profile",
                         leading = { Icon(Icons.Filled.Lock, null, tint = Color.White.copy(alpha = 0.8f), modifier = Modifier.size(22.dp)) },
                         trailing = { Icon(Icons.Outlined.ChevronRight, null, tint = Color.White.copy(alpha = 0.6f)) },
                         onClick = { showPin = true }
@@ -724,9 +728,9 @@ private fun ProfileEditorScreen(
                 }
             )
         }
-        if (showPin && target != null) {
-            var pinMode by remember(target.id) {
-                mutableStateOf<PinChangeMode?>(if (target.isPinLocked) null else PinChangeMode.SET)
+        if (showPin && liveTarget != null) {
+            var pinMode by remember(liveTarget.id) {
+                mutableStateOf<PinChangeMode?>(if (liveTarget.isPinLocked) null else PinChangeMode.SET)
             }
             val chosen = pinMode
             if (chosen == null) {
@@ -752,13 +756,13 @@ private fun ProfileEditorScreen(
             } else {
                 PinSecurityFlow(
                     mode = chosen,
-                    currentProfile = target,
+                    currentProfile = liveTarget,
                     onCancel = { showPin = false },
                     onApplied = { newPin ->
                         if (newPin == null) {
-                            manager.updateProfile(target.copy(pin = null, pinHash = null, isLocked = false))
+                            manager.updateProfile(liveTarget.copy(pin = null, pinHash = null, isLocked = false))
                         } else {
-                            manager.updateProfile(target.copy(pin = newPin))
+                            manager.updateProfile(liveTarget.copy(pin = newPin))
                         }
                         showPin = false
                     }

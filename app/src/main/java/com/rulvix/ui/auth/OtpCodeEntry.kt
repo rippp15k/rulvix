@@ -1,5 +1,8 @@
 package com.rulvix.ui.auth
 
+import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.ContentPaste
+import androidx.compose.material.icons.Icons
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -134,6 +137,7 @@ fun OtpCodeEntry(
             fontSize = 26.sp,
             fontWeight = FontWeight.Bold,
             textAlign = TextAlign.Center,
+            modifier = Modifier.fadeUpIn(0),
         )
         Spacer(Modifier.height(8.dp))
         Text(
@@ -141,7 +145,7 @@ fun OtpCodeEntry(
             color = Color(0xFFB3B3B3),
             fontSize = 14.sp,
             textAlign = TextAlign.Center,
-            modifier = Modifier.padding(horizontal = 12.dp),
+            modifier = Modifier.fadeUpIn(1).padding(horizontal = 12.dp),
         )
         Spacer(Modifier.height(20.dp))
 
@@ -163,7 +167,7 @@ fun OtpCodeEntry(
             singleLine = true,
         )
         Box(
-            modifier = Modifier.clickable(
+            modifier = Modifier.fadeUpIn(2).clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
             ) {
@@ -204,10 +208,13 @@ fun OtpCodeEntry(
         )
         Spacer(Modifier.height(8.dp))
         Row(
+            modifier = Modifier.fadeUpIn(3),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            TextButton(
+            GhostPillButton(
+                text = "Paste code",
+                icon = Icons.Outlined.ContentPaste,
                 enabled = phase == PinPhase.ENTER,
                 onClick = {
                     val pasted = clipboard.getText()?.text.orEmpty().filter { it.isDigit() }.take(OTP_LENGTH)
@@ -218,10 +225,13 @@ fun OtpCodeEntry(
                         error = "No 6-digit code found in your clipboard."
                     }
                 },
-            ) { Text("Paste code", color = Color.White) }
+            )
             if (onResend != null) {
-                TextButton(
+                GhostPillButton(
+                    text = if (cooldown > 0) "Resend in ${cooldown}s" else "Resend code",
+                    icon = Icons.Outlined.Refresh,
                     enabled = phase == PinPhase.ENTER && cooldown == 0 && !resending,
+                    color = NetflixRed,
                     onClick = {
                         resending = true
                         scope.launch {
@@ -236,12 +246,7 @@ fun OtpCodeEntry(
                             }
                         }
                     },
-                ) {
-                    Text(
-                        text = if (cooldown > 0) "Resend in ${cooldown}s" else "Resend code",
-                        color = if (cooldown > 0) Color(0xFF808080) else NetflixRed,
-                    )
-                }
+                )
             }
         }
     }
