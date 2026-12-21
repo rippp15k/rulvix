@@ -288,7 +288,8 @@ class SupabaseSyncManager private constructor(
             currentSessionCache = session
             preferencesRepository.setSupabaseSession(session)
             preferencesRepository.setSupabaseCloudSyncEnabled(true)
-            scope.launch { triggerSafeMergeAndSync(session, mergePreExistingLocal = true) }
+            val switched = prepareAccountOwner(session.userId)
+            scope.launch { triggerSafeMergeAndSync(session, mergePreExistingLocal = !switched) }
         }
         result
     }
@@ -336,13 +337,37 @@ class SupabaseSyncManager private constructor(
         refreshed.accessToken
     }
 
+    /** The current cloud session (refreshed when needed), or null when not signed in to the cloud. */
+    suspend fun currentSession(): SupabaseSession? = withContext(Dispatchers.IO) {
+        if (validAccessToken() == null) return@withContext null
+        currentSessionCache ?: preferencesRepository.supabaseSession.first()
+    }
+
+    /**
+     * Remembers which cloud account owns the data on this phone. When a DIFFERENT account signs in, the
+     * previous account's profiles, PINs, history and My List are removed from the phone (they stay in
+     * their own cloud account) so accounts never get mixed. Returns true when that happened.
+     * The very first sign-in keeps guest data and merges it, as before.
+     */
+    private suspend fun prepareAccountOwner(newUserId: String): Boolean {
+        val sp = context.getSharedPreferences("cloud_account_owner", android.content.Context.MODE_PRIVATE)
+        val owner = sp.getString("user_id", null)
+        sp.edit().putString("user_id", newUserId).apply()
+        if (owner == null || owner == newUserId) return false
+        playbackHistoryDao.deleteEverything()
+        watchlistDao.deleteEverything()
+        profileManager.resetForAccountSwitch()
+        return true
+    }
+
     private suspend fun adoptSession(result: Result<SupabaseSession>): Result<SupabaseSession> {
         result.onSuccess { session ->
             sessionGeneration.incrementAndGet()
             currentSessionCache = session
             preferencesRepository.setSupabaseSession(session)
             preferencesRepository.setSupabaseCloudSyncEnabled(true)
-            scope.launch { triggerSafeMergeAndSync(session, mergePreExistingLocal = true) }
+            val switched = prepareAccountOwner(session.userId)
+            scope.launch { triggerSafeMergeAndSync(session, mergePreExistingLocal = !switched) }
         }
         return result
     }

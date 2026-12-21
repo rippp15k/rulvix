@@ -725,18 +725,45 @@ private fun ProfileEditorScreen(
             )
         }
         if (showPin && target != null) {
-            PinDialog(
-                hasPin = target.isPinLocked,
-                onDismiss = { showPin = false },
-                onSet = { pin ->
-                    manager.updateProfile(target.copy(pin = pin))
-                    showPin = false
-                },
-                onRemove = {
-                    manager.updateProfile(target.copy(pin = null, pinHash = null, isLocked = false))
-                    showPin = false
-                }
-            )
+            var pinMode by remember(target.id) {
+                mutableStateOf<PinChangeMode?>(if (target.isPinLocked) null else PinChangeMode.SET)
+            }
+            val chosen = pinMode
+            if (chosen == null) {
+                AlertDialog(
+                    onDismissRequest = { showPin = false },
+                    containerColor = Color(0xFF2B2B2B),
+                    title = { Text("Profile lock", color = Color.White, fontSize = 18.sp) },
+                    text = {
+                        Text(
+                            "Changing or removing the PIN asks for your current PIN, and for a 2FA code if your account has 2FA on.",
+                            color = Color.White.copy(alpha = 0.8f),
+                            fontSize = 13.sp
+                        )
+                    },
+                    dismissButton = { TextButton(onClick = { showPin = false }) { Text("Cancel", color = Color.White) } },
+                    confirmButton = {
+                        Row {
+                            TextButton(onClick = { pinMode = PinChangeMode.REMOVE }) { Text("Remove PIN", color = Color.White) }
+                            TextButton(onClick = { pinMode = PinChangeMode.CHANGE }) { Text("Change PIN", color = Color(0xFF3DDC4B)) }
+                        }
+                    }
+                )
+            } else {
+                PinSecurityFlow(
+                    mode = chosen,
+                    currentProfile = target,
+                    onCancel = { showPin = false },
+                    onApplied = { newPin ->
+                        if (newPin == null) {
+                            manager.updateProfile(target.copy(pin = null, pinHash = null, isLocked = false))
+                        } else {
+                            manager.updateProfile(target.copy(pin = newPin))
+                        }
+                        showPin = false
+                    }
+                )
+            }
         }
     }
 }

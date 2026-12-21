@@ -323,6 +323,15 @@ class ProfileManager private constructor(context: Context) {
         _profiles.value = normalizedList
     }
 
+    /** A different cloud account signed in: forget the previous account's profiles, PINs and unlocks. */
+    fun resetForAccountSwitch() {
+        saveProfiles(emptyList())
+        _activeProfileId.value = "default_user"
+        _activeProfile.value = placeholderProfile()
+        prefs.edit().remove(KEY_ACTIVE_ID).apply()
+        lockAllProfiles()
+    }
+
     fun switchProfile(profileId: String): Boolean {
         val target = _profiles.value.firstOrNull { it.id == profileId } ?: return false
         val previousId = _activeProfileId.value

@@ -84,4 +84,8 @@ interface WatchlistDao {
 
     @Query("DELETE FROM watchlist WHERE profileId = :profileId AND mediaId IN (:mediaIds)")
     suspend fun deleteBatch(mediaIds: List<String>, profileId: String = "default_user")
+
+    /** Removes every row, for every profile (used when a different cloud account signs in). */
+    @Query("DELETE FROM watchlist")
+    suspend fun deleteEverything()
 }

@@ -180,4 +180,8 @@ interface PlaybackHistoryDao {
 
     @Query("DELETE FROM playback_history WHERE profileId = :profileId")
     suspend fun clearHistory(profileId: String = "default_user")
+
+    /** Removes every row, for every profile (used when a different cloud account signs in). */
+    @Query("DELETE FROM playback_history")
+    suspend fun deleteEverything()
 }

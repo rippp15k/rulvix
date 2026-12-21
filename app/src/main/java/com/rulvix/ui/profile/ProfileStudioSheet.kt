@@ -172,7 +172,7 @@ fun ProfileStudioSheet(
 
     val isPinSet = !pinHash.isNullOrBlank() || !plainPin.isNullOrBlank()
 
-    var showPinCreator by remember { mutableStateOf(false) }
+    var pinFlowMode by remember { mutableStateOf<PinChangeMode?>(null) }
     var showDeleteConfirm by remember { mutableStateOf(false) }
     var showDiscardConfirm by remember { mutableStateOf(false) }
     var roleDropdownExpanded by remember { mutableStateOf(false) }
@@ -1575,7 +1575,12 @@ fun ProfileStudioSheet(
                                     )
                                     Spacer(modifier = Modifier.height(Dimens.spacing2))
                                     Text(
-                                        text = "Require a 4-digit PIN to switch in",
+                                        text = when {
+                                            plainPin != initialPlainPin || pinHash != initialPinHash ->
+                                                if (isPinSet) "New PIN is ready. Tap Save to apply it."
+                                                else "PIN will be removed when you tap Save."
+                                            else -> "Require a 4-digit PIN to switch in"
+                                        },
                                         style = AppGlassTypography.caption,
                                         maxLines = 2,
                                         overflow = TextOverflow.Ellipsis
@@ -1585,12 +1590,7 @@ fun ProfileStudioSheet(
                                 ProfileGlassToggle(
                                     checked = isPinSet,
                                     onCheckedChange = { checked ->
-                                        if (checked) {
-                                            showPinCreator = true
-                                        } else {
-                                            pinHash = null
-                                            plainPin = null
-                                        }
+                                        pinFlowMode = if (checked) PinChangeMode.SET else PinChangeMode.REMOVE
                                     }
                                 )
                             }
@@ -1608,17 +1608,14 @@ fun ProfileStudioSheet(
                                 ) {
                                     ProfileGlassPill(
                                         text = "Change PIN",
-                                        onClick = { showPinCreator = true },
+                                        onClick = { pinFlowMode = PinChangeMode.CHANGE },
                                         visualHeight = Dimens.spacing32,
                                         fontSize = 12
                                     )
 
                                     ProfileGlassPill(
                                         text = "Remove PIN",
-                                        onClick = {
-                                            pinHash = null
-                                            plainPin = null
-                                        },
+                                        onClick = { pinFlowMode = PinChangeMode.REMOVE },
                                         visualHeight = Dimens.spacing32,
                                         fontSize = 12
                                     )
@@ -1694,13 +1691,15 @@ fun ProfileStudioSheet(
         }
     }
 
-    if (showPinCreator) {
-        PinCreatorDialog(
-            onDismissRequest = { showPinCreator = false },
-            onPinConfirmed = { confirmedPin ->
+    pinFlowMode?.let { flowMode ->
+        PinSecurityFlow(
+            mode = flowMode,
+            currentProfile = existingProfile,
+            onCancel = { pinFlowMode = null },
+            onApplied = { newPin ->
                 plainPin = null
-                pinHash = hashPin(confirmedPin)
-                showPinCreator = false
+                pinHash = newPin?.let { hashPin(it) }
+                pinFlowMode = null
             }
         )
     }
