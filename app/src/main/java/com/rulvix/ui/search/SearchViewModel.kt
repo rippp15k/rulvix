@@ -121,6 +121,10 @@ class SearchViewModel(
 
     private var searchJob: Job? = null
 
+    private companion object {
+        const val LIVE_SEARCH_DEBOUNCE_MS = 120L
+    }
+
     private val _countryTop = MutableStateFlow<List<MediaItem>>(emptyList())
     /** Best-rated titles of the past month (shown when a query has no match). */
     val countryTop: StateFlow<List<MediaItem>> = _countryTop.asStateFlow()
@@ -288,6 +292,23 @@ class SearchViewModel(
         searchJob = launchGlobalSearch(query = trimmed, debounceMs = 0L)
     }
 
+    /** Local, in-memory title matches (catalog cache + trending + typo tolerance). Instant. */
+    private fun instantLocalMatches(clean: String, limit: Int): List<MediaItem> {
+        if (clean.length < 2) return emptyList()
+        val catalogHits = com.rulvix.core.util.TmdbBridge.searchLocalCachedCatalogs(clean, limit = 24)
+        val trendingHits = _cachedTrendingItems.value.filter { matchesSearchTokens(it.title, clean) }
+        val deduped = (catalogHits + trendingHits).distinctBy { it.type to it.id }
+        val exact = rankSearchResultsBestMatch(deduped, clean).take(limit)
+        return if (exact.size >= 4) exact else {
+            // Typo tolerance: fill remaining slots with fuzzy title matches (instant, in-memory).
+            (exact + fuzzyMatchItems(fuzzyPool(), clean, limit)).distinctBy { it.type to it.id }.take(limit)
+        }
+    }
+
+    /**
+     * Live search: runs on every keystroke. Local matches are shown at once, the network request is
+     * debounced very briefly and the previous request is cancelled (and its HTTP call aborted).
+     */
     fun onQueryChange(newQuery: String) {
         currentQuery.value = newQuery
         searchJob?.cancel()
@@ -296,29 +317,48 @@ class SearchViewModel(
         if (clean.isBlank()) {
             isRefining.value = false
             _localMatches.value = emptyList()
-            if (isResultsActive.value) {
-                _uiState.value = SearchUiState.Results("", emptyList())
-            } else {
-                loadTrending()
-            }
+            _correction.value = null
+            _submittedQuery.value = ""
+            // Query erased: go back to the landing page instead of showing an empty result list.
+            isResultsActive.value = false
+            loadTrending()
             return
         }
 
-        if (clean.length >= 2 && !isResultsActive.value) {
-            val catalogHits = com.rulvix.core.util.TmdbBridge.searchLocalCachedCatalogs(clean, limit = 24)
-            val trendingHits = _cachedTrendingItems.value.filter { matchesSearchTokens(it.title, clean) }
-            val deduped = (catalogHits + trendingHits).distinctBy { it.type to it.id }
-            val exact = rankSearchResultsBestMatch(deduped, clean).take(8)
-            _localMatches.value = if (exact.size >= 4) exact else {
-                // Typo tolerance: fill remaining slots with fuzzy title matches (instant, in-memory).
-                (exact + fuzzyMatchItems(fuzzyPool(), clean, 8)).distinctBy { it.type to it.id }.take(8)
-            }
-        } else {
+        if (clean.length < 2) {
+            // One letter is too vague to search; keep whatever is on screen.
+            isRefining.value = false
             _localMatches.value = emptyList()
+            return
         }
+
+        val local = instantLocalMatches(clean, limit = 24)
+        _localMatches.value = emptyList()
+        _correction.value = null
+        _submittedQuery.value = clean
+        isResultsActive.value = true
+        if (local.isNotEmpty()) {
+            _uiState.value = SearchUiState.Results(clean, local)
+        } else if (_uiState.value !is SearchUiState.Results) {
+            _uiState.value = SearchUiState.Searching
+        }
+        isRefining.value = true
+        searchJob = launchGlobalSearch(
+            query = clean,
+            debounceMs = LIVE_SEARCH_DEBOUNCE_MS,
+            retriesLeft = 0,
+            live = true,
+            fallbackItems = local
+        )
     }
 
-    private fun launchGlobalSearch(query: String, debounceMs: Long, retriesLeft: Int = 1): Job = viewModelScope.launch {
+    private fun launchGlobalSearch(
+        query: String,
+        debounceMs: Long,
+        retriesLeft: Int = 1,
+        live: Boolean = false,
+        fallbackItems: List<MediaItem> = emptyList()
+    ): Job = viewModelScope.launch {
         // A first search on a cold connection can silently come back empty. When that happens we
         // retry once (still showing the loading skeleton) before declaring "no results".
         var retryPending = false
@@ -342,8 +382,11 @@ class SearchViewModel(
                     !snapshot.isRefining && retriesLeft > 0 -> {
                         retryPending = true
                     }
+                    !snapshot.isRefining && live && fallbackItems.isNotEmpty() -> {
+                        // Network found nothing but the local cache did: keep the instant matches.
+                    }
                     !snapshot.isRefining -> {
-                        if (allowCorrection && _correction.value == null) {
+                        if (allowCorrection && !live && _correction.value == null) {
                             // Retry with the closest known title and run-together-word variants.
                             val candidates = (listOfNotNull(suggestCorrection(fuzzyPool(), query)) + compoundVariants(query))
                                 .distinct()
@@ -367,7 +410,7 @@ class SearchViewModel(
             android.util.Log.w("SearchViewModel", "Search failed for query '$query'", e)
             if (retriesLeft > 0) {
                 retryPending = true
-            } else {
+            } else if (!(live && fallbackItems.isNotEmpty())) {
                 _uiState.value = SearchUiState.Error(
                     error = e.toUserError(),
                     message = ""

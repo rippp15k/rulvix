@@ -1521,14 +1521,32 @@ private fun PosterRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             contentPadding = PaddingValues(end = 16.dp)
         ) {
-            items(items, key = { "${it.type}_${it.id}_${it.provider ?: "p"}" }) { item ->
+            itemsIndexed(items, key = { _, m -> "${m.type}_${m.id}_${m.provider ?: "p"}" }) { index, item ->
+                // Telegram-style entrance: each poster fades, rises and scales in with a short stagger.
+                val reduce = LocalReduceMotion.current
+                val appear = remember { Animatable(if (reduce) 1f else 0f) }
+                LaunchedEffect(Unit) {
+                    if (!reduce) {
+                        delay(index.coerceAtMost(8) * 35L)
+                        appear.animateTo(1f, tween(280, easing = Motion.EaseOutQuint))
+                    }
+                }
                 Box(
                     modifier = Modifier
+                        .animateItem()
+                        .graphicsLayer {
+                            val p = appear.value
+                            alpha = p
+                            val sc = 0.9f + 0.1f * p
+                            scaleX = sc
+                            scaleY = sc
+                            translationY = (1f - p) * 16.dp.toPx()
+                        }
                         .width(posterWidth)
                         .aspectRatio(2f / 3f)
                         .clip(RoundedCornerShape(4.dp))
                         .background(com.rulvix.ui.theme.SurfaceLow)
-                        .clickable { onClick(item) }
+                        .pressable(scaleDown = 0.94f, role = Role.Button) { onClick(item) }
                 ) {
                     com.rulvix.ui.components.AppAsyncImage(
                         model = item.posterUrl ?: item.backdropUrl,

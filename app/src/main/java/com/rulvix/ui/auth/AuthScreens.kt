@@ -266,6 +266,7 @@ fun AuthFlowHost(
                             scope.launch {
                                 cloudManager(context)?.completeSignIn(upgraded)
                                 LocalAccountStore.register(context.applicationContext, pending.email, pending.password)
+                                TrustedDevices.trust(context, pending.email)
                                 pendingTwoFactor = null
                                 stage = STAGE_PROFILE
                             }
@@ -344,7 +345,7 @@ private suspend fun performEmailAuth(
     val session = attempt.getOrNull() ?: return GENERIC_AUTH_ERROR
     val info = manager.authClient.getSecurityInfo(session.accessToken).getOrNull()
         ?: return "Could not check your security settings. Check your connection and try again."
-    if (info.needsSecondStep) {
+    if (info.needsSecondStep && !TrustedDevices.isTrusted(appCtx, email)) {
         onTwoFactor(TwoFactorPending(session, info, email, password))
         return null
     }

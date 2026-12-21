@@ -18,7 +18,11 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.*
+import kotlinx.coroutines.suspendCancellableCoroutine
+import okhttp3.Call
+import okhttp3.Callback
 import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.Response
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -3714,6 +3718,20 @@ object TmdbBridge {
             out
         }
 
+    /** Suspends until the call finishes and cancels the HTTP call when the coroutine is cancelled. */
+    private suspend fun Call.awaitCancellable(): Response = suspendCancellableCoroutine { cont ->
+        cont.invokeOnCancellation { runCatching { cancel() } }
+        enqueue(object : Callback {
+            override fun onResponse(call: Call, response: Response) {
+                if (cont.isActive) cont.resumeWith(kotlin.Result.success(response)) else response.close()
+            }
+            override fun onFailure(call: Call, e: java.io.IOException) {
+                if (cont.isActive) cont.resumeWith(kotlin.Result.failure(e))
+            }
+        })
+    }
+
+
     /**
      * Searches TMDB across both Movies and TV Shows, returning rich MediaItems for Search Cards.
      */
@@ -3742,7 +3760,7 @@ object TmdbBridge {
 
         try {
             val req = Request.Builder().url(url).header("User-Agent", DEFAULT_USER_AGENT).build()
-            client.newCall(req).execute().use { resp ->
+            client.newCall(req).awaitCancellable().use { resp ->
                 val body = resp.body?.string() ?: ""
                 if (!resp.isSuccessful) {
                     inspectResponseForQuotaLimit(url, resp.code, body)
@@ -3799,6 +3817,8 @@ object TmdbBridge {
                 }
                 items
             }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (_: Exception) {
             emptyList()
         }

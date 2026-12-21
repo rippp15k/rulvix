@@ -120,7 +120,7 @@ fun SecurityScreen(onClose: () -> Unit) {
                     Text("Security", color = Color.White, fontSize = 32.sp, fontWeight = FontWeight.Bold)
                     Spacer(Modifier.height(6.dp))
                     Text(
-                        "Protect your Rulvix account with a second step when you sign in.",
+                        "Protect your Rulvix account with a second step when you sign in on a new device. Known devices only need your PIN.",
                         color = Grey,
                         fontSize = 14.sp,
                     )
@@ -185,7 +185,13 @@ fun SecurityScreen(onClose: () -> Unit) {
                         .padding(top = 72.dp, bottom = 32.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    val done = { flow = SecurityFlow.NONE; reloadKey += 1 }
+                    val secCtx = LocalContext.current
+                    val done = {
+                        // The phone that just set up or changed 2FA is a known device for this account.
+                        email?.let { com.rulvix.ui.auth.TrustedDevices.trust(secCtx, it) }
+                        flow = SecurityFlow.NONE
+                        reloadKey += 1
+                    }
                     when (flow) {
                         SecurityFlow.SETUP_TOTP -> TotpSetup(mgr!!, done)
                         SecurityFlow.DISABLE_TOTP -> TotpDisable(mgr!!, info?.verifiedTotpFactorId.orEmpty(), done)

@@ -384,6 +384,13 @@ fun AppNavHost(
         val profileManager = remember { com.rulvix.data.profile.ProfileManager.getInstance(context) }
         val activeProfile by profileManager.activeProfile.collectAsState()
         val unlockedProfileIds by profileManager.unlockedProfileIds.collectAsState()
+        // PIN stays valid for 2 hours; check once a minute whether any unlock has expired.
+        LaunchedEffect(Unit) {
+            while (true) {
+                profileManager.expireUnlocks()
+                kotlinx.coroutines.delay(60_000L)
+            }
+        }
         val isCurrentProfileUnlocked = !activeProfile.isPinLocked || unlockedProfileIds.contains(activeProfile.id)
         var showColdStartSwitcher by remember { mutableStateOf(false) }
 

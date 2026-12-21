@@ -39,6 +39,7 @@ object LocalAccountStore {
 
     fun signOutFromApp(context: Context) {
         signOut(context)
+        runCatching { com.rulvix.data.profile.ProfileManager.getInstance(context).lockAllProfiles() }
         prefs(context).edit().putBoolean(KEY_SIGNED_OUT, true).apply()
         _signedOut.value = true
     }

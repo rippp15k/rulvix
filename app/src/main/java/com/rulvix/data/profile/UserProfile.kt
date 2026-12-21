@@ -210,22 +210,71 @@ class ProfileManager private constructor(context: Context) {
     private val _unlockedProfileIds = MutableStateFlow<Set<String>>(emptySet())
     val unlockedProfileIds: StateFlow<Set<String>> = _unlockedProfileIds.asStateFlow()
 
+    /** Epoch millis of the last successful PIN entry per profile (kept on disk, see [UNLOCK_WINDOW_MS]). */
+    private val unlockTimes = HashMap<String, Long>()
+
+    private fun loadUnlockTimes() {
+        unlockTimes.clear()
+        runCatching {
+            val raw = prefs.getString(KEY_UNLOCK_TIMES, null) ?: return
+            val obj = org.json.JSONObject(raw)
+            val now = System.currentTimeMillis()
+            obj.keys().forEach { id ->
+                val t = obj.optLong(id, 0L)
+                if (t in 1..now && now - t < UNLOCK_WINDOW_MS) unlockTimes[id] = t
+            }
+        }
+        _unlockedProfileIds.value = unlockTimes.keys.toSet()
+    }
+
+    private fun saveUnlockTimes() {
+        val obj = org.json.JSONObject()
+        unlockTimes.forEach { (id, t) -> obj.put(id, t) }
+        prefs.edit().putString(KEY_UNLOCK_TIMES, obj.toString()).apply()
+    }
+
+    private fun isUnlockFresh(profileId: String): Boolean {
+        val t = unlockTimes[profileId] ?: return false
+        return System.currentTimeMillis() - t in 0 until UNLOCK_WINDOW_MS
+    }
+
+    /** Drops unlocks older than the 2 hour window; the PIN is asked again for those profiles. */
+    fun expireUnlocks() {
+        val stale = unlockTimes.keys.filterNot { isUnlockFresh(it) }
+        if (stale.isEmpty()) return
+        stale.forEach { unlockTimes.remove(it) }
+        saveUnlockTimes()
+        _unlockedProfileIds.value = _unlockedProfileIds.value - stale.toSet()
+    }
+
+    /** Forgets every unlock (used by Sign Out). */
+    fun lockAllProfiles() {
+        unlockTimes.clear()
+        saveUnlockTimes()
+        _unlockedProfileIds.value = emptySet()
+    }
+
     fun isProfileUnlocked(profileId: String): Boolean {
         val profile = _profiles.value.firstOrNull { it.id == profileId } ?: return true
         if (!profile.isPinLocked) return true
-        return _unlockedProfileIds.value.contains(profileId)
+        return _unlockedProfileIds.value.contains(profileId) && isUnlockFresh(profileId)
     }
 
     fun unlockProfile(profileId: String) {
+        unlockTimes[profileId] = System.currentTimeMillis()
+        saveUnlockTimes()
         _unlockedProfileIds.value = _unlockedProfileIds.value + profileId
     }
 
     fun lockProfile(profileId: String) {
+        unlockTimes.remove(profileId)
+        saveUnlockTimes()
         _unlockedProfileIds.value = _unlockedProfileIds.value - profileId
     }
 
     init {
         loadProfiles()
+        loadUnlockTimes()
     }
 
     private fun loadProfiles() {
@@ -277,9 +326,6 @@ class ProfileManager private constructor(context: Context) {
     fun switchProfile(profileId: String): Boolean {
         val target = _profiles.value.firstOrNull { it.id == profileId } ?: return false
         val previousId = _activeProfileId.value
-        if (previousId != profileId) {
-            _unlockedProfileIds.value = _unlockedProfileIds.value - previousId
-        }
         _activeProfileId.value = profileId
         _activeProfile.value = target
         prefs.edit().putString(KEY_ACTIVE_ID, profileId).apply()
@@ -507,9 +553,6 @@ class ProfileManager private constructor(context: Context) {
             profile
         }
         val previousId = _activeProfileId.value
-        if (previousId != finalProfile.id) {
-            _unlockedProfileIds.value = _unlockedProfileIds.value - previousId
-        }
         val updated = enforceCosmeticExclusivity(_profiles.value + finalProfile, winnerProfileId = finalProfile.id)
         saveProfiles(updated)
         removePendingDeletedProfileId(finalProfile.id)
@@ -711,6 +754,9 @@ class ProfileManager private constructor(context: Context) {
     companion object {
         private const val KEY_PROFILES = "profiles_list"
         private const val KEY_ACTIVE_ID = "active_profile_id"
+        private const val KEY_UNLOCK_TIMES = "profile_unlock_times"
+        /** After a correct PIN the profile stays unlocked for 2 hours, even across app restarts. */
+        const val UNLOCK_WINDOW_MS = 2L * 60 * 60 * 1000
         private const val KEY_DELETED_PROFILE_IDS = "deleted_profile_ids"
         private const val KEY_SYNCED_PROFILE_IDS = "synced_profile_ids"
 
@@ -802,6 +848,10 @@ object ProfileRepository {
 
     fun lockProfile(id: String) {
         manager?.lockProfile(id)
+    }
+
+    fun expireUnlocks() {
+        manager?.expireUnlocks()
     }
 
     fun verifyPin(profileId: String, pin: String): Boolean {
