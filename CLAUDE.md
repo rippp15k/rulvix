@@ -71,3 +71,9 @@ Legacy class names such as `EuthopiarApp` are intentionally kept; do not mass-re
 - 2FA: TOTP uses Supabase MFA (`/auth/v1/factors`); e-mail code uses `/auth/v1/otp` and the `email_2fa` user-metadata flag. Both are enforced client-side after the password step (`TwoFactorChallenge`). Passkeys are not implemented.
 - `OtpCodeEntry` reuses `PinOtpStage` (6 boxes) so code entry has the same animation as the PIN.
 - E-mail setup, templates and logo: `docs/EMAIL_SETUP.md`, `docs/email-templates/`. The launcher icon and e-mail logo come from the red "R" artwork; in-app logos were left unchanged on purpose.
+
+## Search retry, smaller launcher R, e-mail code format (v44)
+
+- First search after launch could show "no results" because the first TMDB request failed on a cold connection and an empty list was treated as final. Now `ProviderRepository.launchTmdbGlobalSearch` tries twice (3.5 s, then 6 s) and `SearchViewModel.launchGlobalSearch` re-runs the whole search once (skeleton stays visible) before showing `Empty` or `Error`.
+- Launcher icon R is smaller: about 38% of the adaptive canvas height (55% on legacy/round/Play Store icons), centered. Generated from the red R artwork; the monochrome icon is a solid silhouette. E-mail logo and in-app logos unchanged.
+- E-mail templates: code appears once, as plain text in "Your Rulvix verification code is 123456" (no hidden preheader, no spaced-out code box) to help Gmail show its "Copy code" shortcut. Re-paste both templates into Supabase after updating.

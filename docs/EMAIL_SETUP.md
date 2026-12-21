@@ -44,11 +44,11 @@ That link only works while the repository is **public**. If you keep it private,
 Gmail on Android and iOS shows a **Copy code** button under the subject for verification e-mails. As far as is publicly documented it is
 detected automatically (no special markup you can add), so the templates follow what makes detection most likely:
 
-- the code is in the **subject** and in the preview text,
-- there is **one** clear 6-digit code in the body,
-- short, plain wording ("Your Rulvix verification code").
+- the code is in the **subject** (`123456 is your Rulvix verification code`, same pattern GitHub uses),
+- the body starts with one plain sentence, "Your Rulvix verification code is 123456", as normal text,
+- the code appears **once** in the body, as a single token with no spaces or wide letter-spacing, and there is no hidden preheader repeating it.
 
-It is up to Gmail whether the button appears, so it can not be promised. Inside the app you can also tap **Paste code**: if you copied
+It is up to Gmail whether the button appears (it may also depend on how well-known the sender domain is), so it can not be promised. After changing a template, paste the new file into Supabase again. Inside the app you can also tap **Paste code**: if you copied
 the code, Rulvix reads it from the clipboard and signs you in.
 
 ## 4. Test

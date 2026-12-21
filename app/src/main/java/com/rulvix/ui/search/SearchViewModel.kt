@@ -318,7 +318,10 @@ class SearchViewModel(
         }
     }
 
-    private fun launchGlobalSearch(query: String, debounceMs: Long): Job = viewModelScope.launch {
+    private fun launchGlobalSearch(query: String, debounceMs: Long, retriesLeft: Int = 1): Job = viewModelScope.launch {
+        // A first search on a cold connection can silently come back empty. When that happens we
+        // retry once (still showing the loading skeleton) before declaring "no results".
+        var retryPending = false
         val hasExistingResults = _uiState.value is SearchUiState.Results
         if (hasExistingResults) {
             isRefining.value = true
@@ -335,6 +338,9 @@ class SearchViewModel(
                 when {
                     snapshot.items.isNotEmpty() -> {
                         _uiState.value = SearchUiState.Results(query, rankSearchResultsBestMatch(with(com.rulvix.ui.util.CatalogQuality) { snapshot.items.dropGhosts() }, query))
+                    }
+                    !snapshot.isRefining && retriesLeft > 0 -> {
+                        retryPending = true
                     }
                     !snapshot.isRefining -> {
                         if (allowCorrection && _correction.value == null) {
@@ -359,10 +365,19 @@ class SearchViewModel(
             if (e is kotlinx.coroutines.CancellationException) throw e
             isRefining.value = false
             android.util.Log.w("SearchViewModel", "Search failed for query '$query'", e)
-            _uiState.value = SearchUiState.Error(
-                error = e.toUserError(),
-                message = ""
-            )
+            if (retriesLeft > 0) {
+                retryPending = true
+            } else {
+                _uiState.value = SearchUiState.Error(
+                    error = e.toUserError(),
+                    message = ""
+                )
+            }
+        }
+        if (retryPending) {
+            isRefining.value = false
+            delay(600)
+            searchJob = launchGlobalSearch(query, 0L, retriesLeft - 1)
         }
     }
 

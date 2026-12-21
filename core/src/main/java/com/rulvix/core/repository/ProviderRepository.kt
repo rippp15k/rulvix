@@ -18,6 +18,7 @@ import kotlinx.coroutines.sync.withPermit
 import okhttp3.OkHttpClient
 
 private const val GLOBAL_TMDB_SEARCH_TIMEOUT_MS = 6_000L
+private const val GLOBAL_TMDB_FIRST_ATTEMPT_MS = 3_500L
 private const val GLOBAL_PLUGIN_SEARCH_TIMEOUT_MS = 3_500L
 private const val GLOBAL_ADDON_SEARCH_TIMEOUT_MS = 4_000L
 private const val GLOBAL_SECONDARY_SEARCH_CAP_MS = 4_500L
@@ -298,14 +299,21 @@ open class ProviderRepository(
 
     private fun CoroutineScope.launchTmdbGlobalSearch(query: String): Deferred<List<MediaItem>> =
         async(Dispatchers.IO) {
-            try {
-                withTimeoutOrNull(GLOBAL_TMDB_SEARCH_TIMEOUT_MS) {
-                    TmdbBridge.searchMulti(metadataClientFactory(), query)
-                } ?: emptyList()
-            } catch (e: Exception) {
-                if (e is CancellationException) throw e
-                emptyList()
+            // The very first request after launch often fails on a cold connection (DNS/TLS),
+            // so retry once quickly before giving up with an empty list.
+            var result: List<MediaItem> = emptyList()
+            for (attempt in 0..1) {
+                result = try {
+                    withTimeoutOrNull(if (attempt == 0) GLOBAL_TMDB_FIRST_ATTEMPT_MS else GLOBAL_TMDB_SEARCH_TIMEOUT_MS) {
+                        TmdbBridge.searchMulti(metadataClientFactory(), query)
+                    } ?: emptyList()
+                } catch (e: Exception) {
+                    if (e is CancellationException) throw e
+                    emptyList()
+                }
+                if (result.isNotEmpty()) break
             }
+            result
         }
 
     private fun CoroutineScope.launchSecondaryGlobalSearches(query: String): Deferred<List<MediaItem>> =
