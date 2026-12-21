@@ -185,6 +185,7 @@ fun PinDoneDialog(message: String, onFinished: () -> Unit) {
     val check = remember { Animatable(if (reduce) 1f else 0f) }
     val pop = remember { Animatable(if (reduce) 1f else 0.7f) }
 
+    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     LaunchedEffect(Unit) {
         if (!reduce) {
             coroutineScope {
@@ -192,6 +193,10 @@ fun PinDoneDialog(message: String, onFinished: () -> Unit) {
                 launch { ring.animateTo(1f, tween(420, easing = Motion.EaseOutQuint)) }
             }
             check.animateTo(1f, tween(320, easing = Motion.EaseOutQuint))
+        }
+        try {
+            haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+        } catch (_: Throwable) {
         }
         delay(900)
         onFinished()

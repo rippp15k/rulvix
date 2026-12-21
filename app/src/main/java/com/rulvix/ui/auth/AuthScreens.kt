@@ -97,9 +97,8 @@ private const val STAGE_2FA = 5
 
 /**
  * Entry flow shown on first launch:
- * Welcome (Google / Guest, poster wall on top) -> Sign in or Create account (Google only)
- * -> the existing profile + customize onboarding ([onboardingContent]).
- * Guest skips the password step completely.
+ * Welcome (Google / Email, poster wall on top) -> e-mail sign in (a new e-mail creates the account
+ * automatically) -> the profile + customize onboarding ([onboardingContent]). There is no guest mode.
  */
 @Composable
 fun AuthFlowHost(
@@ -122,30 +121,16 @@ fun AuthFlowHost(
     var pendingTwoFactor by remember { mutableStateOf<TwoFactorPending?>(null) }
 
     val scope = rememberCoroutineScope()
-    fun onGoogleEmail(email: String) {
-        prefillEmail = email
-        notice = null
-        stage = if (LocalAccountStore.hasAccount(context, email)) STAGE_SIGN_IN else STAGE_SIGN_UP
-    }
-
-    val phoneChooser = rememberGoogleAccountPicker { email, failed ->
-        when {
-            email != null -> onGoogleEmail(email)
-            failed -> {
-                prefillEmail = ""
-                notice = "Couldn't open the Google account picker on this phone. Type your Gmail below."
-                stage = STAGE_SIGN_UP
-            }
-            else -> Unit
-        }
-    }
-
     val pickGoogle: () -> Unit = {
-        if (GoogleSignIn.isConfigured(context)) {
+        notice = null
+        if (!GoogleSignIn.isConfigured(context)) {
+            notice = "Google sign-in is not set up in this build yet. Continue with email instead."
+        } else {
             scope.launch {
                 when (val r = GoogleSignIn.signIn(context)) {
                     is GoogleSignIn.Result.Success -> {
-                        // Link this Google login to the cloud so profiles, PINs and history follow the account.
+                        // Google creates the Rulvix account automatically the first time; profiles, PINs and
+                        // history then follow the account.
                         val cloud = try {
                             cloudManager(context)?.signInWithGoogleIdToken(r.idToken)
                         } catch (_: Throwable) {
@@ -155,18 +140,16 @@ fun AuthFlowHost(
                             LocalAccountStore.markSignedIn(context.applicationContext, r.email)
                             stage = STAGE_PROFILE
                         } else {
-                            onGoogleEmail(r.email)
+                            val why = cloud?.exceptionOrNull()?.message
+                            notice = "Google worked, but your Rulvix account could not be opened" +
+                                (if (why.isNullOrBlank()) "." else " ($why).") + " Try again or continue with email."
                         }
                     }
                     is GoogleSignIn.Result.Cancelled -> Unit
-                    is GoogleSignIn.Result.Failed -> {
-                        notice = "Google sign-in failed (" + r.message + "). Using the phone account picker instead."
-                        phoneChooser()
-                    }
+                    is GoogleSignIn.Result.Failed ->
+                        notice = "Google sign-in failed (" + r.message + "). Continue with email instead."
                 }
             }
-        } else {
-            phoneChooser()
         }
     }
 
@@ -193,15 +176,12 @@ fun AuthFlowHost(
         when (target) {
             STAGE_WELCOME -> WelcomeScreen(
                 posterUrls = posterUrls,
+                notice = notice,
                 onGoogle = pickGoogle,
                 onEmail = {
                     prefillEmail = ""
                     notice = null
                     stage = STAGE_SIGN_IN
-                },
-                onGuest = {
-                    LocalAccountStore.startGuest(context)
-                    stage = STAGE_PROFILE
                 },
             )
 
@@ -340,6 +320,21 @@ private suspend fun performEmailAuth(
             }
         }
         if (error is java.io.IOException && LocalAccountStore.verifyAndSignIn(appCtx, email, password)) return null
+        if (wrongLogin) {
+            // The server answers "invalid login" both for a wrong password and for an e-mail it has never
+            // seen. Try to create the account; if the e-mail already exists, the password was wrong.
+            val created = manager.signUpWithEmail(email, password)
+            if (created.isSuccess) {
+                LocalAccountStore.register(appCtx, email, password)
+                return null
+            }
+            val msg = created.exceptionOrNull()?.message.orEmpty()
+            return if (msg.startsWith("This email already")) {
+                "Incorrect password. Use Forgot password to set a new one."
+            } else {
+                msg.ifBlank { error.message ?: GENERIC_AUTH_ERROR }
+            }
+        }
         return error.message ?: GENERIC_AUTH_ERROR
     }
     val session = attempt.getOrNull() ?: return GENERIC_AUTH_ERROR
@@ -387,9 +382,9 @@ fun rememberGoogleAccountPicker(onResult: (email: String?, failed: Boolean) -> U
 @Composable
 fun WelcomeScreen(
     posterUrls: List<String>,
+    notice: String?,
     onGoogle: () -> Unit,
     onEmail: () -> Unit,
-    onGuest: () -> Unit,
 ) {
     Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
         RotatingPosterWall(
@@ -434,6 +429,10 @@ fun WelcomeScreen(
                 textAlign = TextAlign.Center,
                 modifier = Modifier.fadeUpIn(1),
             )
+            if (!notice.isNullOrBlank()) {
+                Spacer(Modifier.height(12.dp))
+                Text(text = notice, color = Color(0xFFFFB74D), fontSize = 13.sp, textAlign = TextAlign.Center)
+            }
             Spacer(Modifier.height(22.dp))
             AuthButton(
                 modifier = Modifier.fadeUpIn(2),
@@ -441,14 +440,7 @@ fun WelcomeScreen(
                 onClick = onGoogle,
                 container = Color.White,
                 contentColor = Color.Black,
-                leading = {
-                    Box(
-                        modifier = Modifier.size(24.dp).clip(CircleShape).background(Color(0xFFF1F3F4)),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text("G", color = Color(0xFF4285F4), fontSize = 15.sp, fontWeight = FontWeight.Black)
-                    }
-                },
+                leading = { GoogleLogo(Modifier.size(22.dp)) },
             )
             Spacer(Modifier.height(16.dp))
             OrDivider()
@@ -460,20 +452,13 @@ fun WelcomeScreen(
                 container = NetflixRed,
                 contentColor = Color.White,
             )
-            Spacer(Modifier.height(24.dp))
-            AuthButton(
-                modifier = Modifier.fadeUpIn(4),
-                text = "Continue as Guest",
-                onClick = onGuest,
-                container = Color(0x66808080),
-                contentColor = Color.White,
-            )
-            Spacer(Modifier.height(14.dp))
+            Spacer(Modifier.height(16.dp))
             Text(
-                text = "Guest needs no password. Everything stays on this phone.",
+                text = "New here? Just continue. We create your account automatically.",
                 color = Color(0xFFB3B3B3),
                 fontSize = 12.sp,
                 textAlign = TextAlign.Center,
+                modifier = Modifier.fadeUpIn(4),
             )
         }
     }
@@ -491,6 +476,7 @@ internal fun AuthButton(
     leading: (@Composable () -> Unit)? = null,
 ) {
     val reduce = LocalReduceMotion.current
+    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
     val scale by animateFloatAsState(
@@ -513,7 +499,13 @@ internal fun AuthButton(
                 indication = null,
                 enabled = enabled && !loading,
                 role = Role.Button,
-                onClick = onClick,
+                onClick = {
+                    try {
+                        haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+                    } catch (_: Throwable) {
+                    }
+                    onClick()
+                },
             )
             .padding(horizontal = 16.dp),
         horizontalArrangement = Arrangement.Center,
@@ -600,19 +592,23 @@ fun NetflixAuthScreen(
         }
         Spacer(Modifier.height(24.dp))
         Text(
-            text = if (isSignUp) "Create your account" else "Sign In",
+            text = if (isSignUp) "Create your account" else "Continue with email",
             color = Color.White,
             fontSize = 32.sp,
             fontWeight = FontWeight.Bold,
+            modifier = Modifier.fadeUpIn(0),
         )
-        if (isSignUp) {
-            Spacer(Modifier.height(6.dp))
-            Text(
-                text = "Use your email and a password. Your profiles, PINs and watch history are saved to your account so they follow you.",
-                color = Color(0xFFB3B3B3),
-                fontSize = 14.sp,
-            )
-        }
+        Spacer(Modifier.height(6.dp))
+        Text(
+            text = if (isSignUp) {
+                "Use your email and a password. Your profiles, PINs and watch history are saved to your account so they follow you."
+            } else {
+                "Enter your email and password. New email? We create your account automatically."
+            },
+            color = Color(0xFFB3B3B3),
+            fontSize = 14.sp,
+            modifier = Modifier.fadeUpIn(1),
+        )
         if (!notice.isNullOrBlank()) {
             Spacer(Modifier.height(10.dp))
             Text(text = notice, color = Color(0xFFFFB74D), fontSize = 13.sp)

@@ -417,6 +417,19 @@ fun AppNavHost(
             return@CompositionLocalProvider
         }
 
+        // Safety net: an app with no profile at all (for example after an account switch) offers profile
+        // setup after the account restore had a few seconds to finish.
+        LaunchedEffect(firstRunCompleted) {
+            if (firstRunCompleted == true) {
+                delay(5_000L)
+                if (profileManager.profiles.value.isEmpty() &&
+                    !com.rulvix.ui.auth.LocalAccountStore.signedOut.value
+                ) {
+                    preferencesRepository.setFirstRunCompleted(false)
+                }
+            }
+        }
+
         var isOnboardingExiting by remember { mutableStateOf(false) }
         val onboardingAlpha by animateFloatAsState(
             targetValue = if (isOnboardingExiting) 0f else 1f,
@@ -473,6 +486,11 @@ fun AppNavHost(
             ) {
                 com.rulvix.ui.auth.AuthFlowHost { _ ->
                     LaunchedEffect(Unit) {
+                        // Signed in again. If the account brought no profile back, start profile setup
+                        // instead of dropping the user into an empty "Guest" profile.
+                        if (profileManager.profiles.value.isEmpty()) {
+                            preferencesRepository.setFirstRunCompleted(false)
+                        }
                         com.rulvix.ui.auth.LocalAccountStore.clearSignedOut(context)
                     }
                     Box(modifier = Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black))

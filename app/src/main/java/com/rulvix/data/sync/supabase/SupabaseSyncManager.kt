@@ -289,7 +289,9 @@ class SupabaseSyncManager private constructor(
             preferencesRepository.setSupabaseSession(session)
             preferencesRepository.setSupabaseCloudSyncEnabled(true)
             val switched = prepareAccountOwner(session.userId)
-            scope.launch { triggerSafeMergeAndSync(session, mergePreExistingLocal = !switched) }
+            val restore = scope.launch { triggerSafeMergeAndSync(session, mergePreExistingLocal = !switched) }
+            // Wait (briefly) so profiles and history are already on the phone when the app opens after sign-in.
+            kotlinx.coroutines.withTimeoutOrNull(10_000L) { restore.join() }
         }
         result
     }
@@ -345,19 +347,42 @@ class SupabaseSyncManager private constructor(
 
     /**
      * Remembers which cloud account owns the data on this phone. When a DIFFERENT account signs in, the
-     * previous account's profiles, PINs, history and My List are removed from the phone (they stay in
-     * their own cloud account) so accounts never get mixed. Returns true when that happened.
-     * The very first sign-in keeps guest data and merges it, as before.
+     * previous account's data is first saved to a backup (database copy + profiles file in
+     * `files/account_backups`) and only then removed from the live app, so accounts never get mixed and
+     * nothing is lost. Returns true when a different account took over (then local data is not merged
+     * into the new account). The very first sign-in keeps guest data and merges it.
      */
     private suspend fun prepareAccountOwner(newUserId: String): Boolean {
         val sp = context.getSharedPreferences("cloud_account_owner", android.content.Context.MODE_PRIVATE)
         val owner = sp.getString("user_id", null)
         sp.edit().putString("user_id", newUserId).apply()
         if (owner == null || owner == newUserId) return false
-        playbackHistoryDao.deleteEverything()
-        watchlistDao.deleteEverything()
-        profileManager.resetForAccountSwitch()
+        val saved = backupLocalData(owner)
+        if (saved) {
+            playbackHistoryDao.deleteEverything()
+            watchlistDao.deleteEverything()
+            profileManager.resetForAccountSwitch()
+        }
         return true
+    }
+
+    /** Copies the local database and profile list aside. Returns false when it could not be saved. */
+    private fun backupLocalData(oldOwner: String): Boolean = try {
+        val dir = java.io.File(context.filesDir, "account_backups").apply { mkdirs() }
+        val stamp = System.currentTimeMillis()
+        // Flush the write-ahead log so the copied file is complete.
+        db.openHelper.writableDatabase.query("PRAGMA wal_checkpoint(FULL)").use { it.moveToFirst() }
+        val dbFile = context.getDatabasePath("euthopiar_database")
+        if (dbFile.exists()) dbFile.copyTo(java.io.File(dir, "db_${oldOwner}_$stamp.db"), overwrite = true)
+        profileManager.exportProfilesJson()?.let {
+            java.io.File(dir, "profiles_${oldOwner}_$stamp.json").writeText(it)
+        }
+        // Keep only the most recent backups.
+        dir.listFiles()?.sortedByDescending { it.lastModified() }?.drop(6)?.forEach { it.delete() }
+        true
+    } catch (e: Exception) {
+        Log.e(TAG, "Backup before account switch failed", e)
+        false
     }
 
     private suspend fun adoptSession(result: Result<SupabaseSession>): Result<SupabaseSession> {
@@ -367,7 +392,9 @@ class SupabaseSyncManager private constructor(
             preferencesRepository.setSupabaseSession(session)
             preferencesRepository.setSupabaseCloudSyncEnabled(true)
             val switched = prepareAccountOwner(session.userId)
-            scope.launch { triggerSafeMergeAndSync(session, mergePreExistingLocal = !switched) }
+            val restore = scope.launch { triggerSafeMergeAndSync(session, mergePreExistingLocal = !switched) }
+            // Wait (briefly) so profiles and history are already on the phone when the app opens after sign-in.
+            kotlinx.coroutines.withTimeoutOrNull(10_000L) { restore.join() }
         }
         return result
     }

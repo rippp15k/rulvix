@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
@@ -37,7 +38,10 @@ private val SignOutRed = Color(0xFFE50914)
 suspend fun performAppSignOut(context: android.content.Context) {
     val appContext = context.applicationContext
     try {
-        com.rulvix.data.sync.supabase.SupabaseSyncManager.getInstance(appContext).signOut()
+        val manager = com.rulvix.data.sync.supabase.SupabaseSyncManager.getInstance(appContext)
+        // Push anything not yet in the cloud first, so signing out never loses profiles or history.
+        kotlinx.coroutines.withTimeoutOrNull(8_000L) { manager.syncAll() }
+        manager.signOut()
     } catch (_: Throwable) {
     }
     try {
@@ -56,6 +60,14 @@ fun SignOutSection(modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var confirm by remember { mutableStateOf(false) }
+    var signingOut by remember { mutableStateOf(false) }
+    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+    fun buzz() {
+        try {
+            haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+        } catch (_: Throwable) {
+        }
+    }
     val email = remember { LocalAccountStore.currentEmail(context) }
 
     Column(
@@ -64,20 +76,20 @@ fun SignOutSection(modifier: Modifier = Modifier) {
         verticalArrangement = Arrangement.Center,
     ) {
         Text(
-            text = if (email != null) "Signed in as $email" else "Browsing as guest",
+            text = if (email != null) "Signed in as $email" else "Not signed in",
             color = Color(0xFF8C8C8C),
             fontSize = 13.sp,
         )
         Spacer(Modifier.height(8.dp))
-        Text(
+        AuthButton(
             text = "Sign Out",
-            color = Color(0xFFB3B3B3),
-            fontSize = 18.sp,
-            fontWeight = FontWeight.SemiBold,
-            modifier = Modifier
-                .clip(RoundedCornerShape(12.dp))
-                .clickable(role = Role.Button) { confirm = true }
-                .padding(horizontal = 32.dp, vertical = 14.dp),
+            onClick = {
+                buzz()
+                confirm = true
+            },
+            container = Color(0xFF262626),
+            contentColor = Color.White,
+            modifier = Modifier.padding(horizontal = 24.dp),
         )
     }
 
@@ -88,15 +100,33 @@ fun SignOutSection(modifier: Modifier = Modifier) {
             title = { Text("Sign out of Rulvix-?", color = Color.White) },
             text = {
                 Text(
-                    "You will go back to the Welcome page. Your profiles, PINs and history stay in your account and come back when you sign in again.",
+                    "Your profiles, PINs and history are saved to your account first, then you go back to the Welcome page. They come back when you sign in again.",
                     color = Color(0xFFD0D0D0),
                 )
             },
             confirmButton = {
-                TextButton(onClick = {
-                    confirm = false
-                    scope.launch { performAppSignOut(context) }
-                }) { Text("Sign Out", color = SignOutRed) }
+                TextButton(
+                    enabled = !signingOut,
+                    onClick = {
+                        buzz()
+                        signingOut = true
+                        scope.launch {
+                            performAppSignOut(context)
+                            signingOut = false
+                            confirm = false
+                        }
+                    },
+                ) {
+                    if (signingOut) {
+                        androidx.compose.material3.CircularProgressIndicator(
+                            color = SignOutRed,
+                            strokeWidth = 2.dp,
+                            modifier = Modifier.height(18.dp).width(18.dp),
+                        )
+                    } else {
+                        Text("Sign Out", color = SignOutRed)
+                    }
+                }
             },
             dismissButton = {
                 TextButton(onClick = { confirm = false }) { Text("Cancel", color = Color.White) }
