@@ -85,13 +85,15 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private val NetflixRed = Color(0xFFE50914)
+internal val NetflixRed = Color(0xFFE50914)
 private val FieldGrey = Color(0xFF333333)
 
 private const val STAGE_WELCOME = 0
 private const val STAGE_SIGN_IN = 1
 private const val STAGE_SIGN_UP = 2
 private const val STAGE_PROFILE = 3
+private const val STAGE_RESET = 4
+private const val STAGE_2FA = 5
 
 /**
  * Entry flow shown on first launch:
@@ -117,6 +119,7 @@ fun AuthFlowHost(
     }
     var prefillEmail by rememberSaveable { mutableStateOf("") }
     var notice by rememberSaveable { mutableStateOf<String?>(null) }
+    var pendingTwoFactor by remember { mutableStateOf<TwoFactorPending?>(null) }
 
     val scope = rememberCoroutineScope()
     fun onGoogleEmail(email: String) {
@@ -142,14 +145,18 @@ fun AuthFlowHost(
             scope.launch {
                 when (val r = GoogleSignIn.signIn(context)) {
                     is GoogleSignIn.Result.Success -> {
-                        // Best effort: link this Google login to the cloud so watchlist/progress follow the account.
-                        try {
-                            com.rulvix.data.sync.supabase.SupabaseSyncManager
-                                .getInstance(context.applicationContext)
-                                .signInWithGoogleIdToken(r.idToken)
+                        // Link this Google login to the cloud so profiles, PINs and history follow the account.
+                        val cloud = try {
+                            cloudManager(context)?.signInWithGoogleIdToken(r.idToken)
                         } catch (_: Throwable) {
+                            null
                         }
-                        onGoogleEmail(r.email)
+                        if (cloud != null && cloud.isSuccess) {
+                            LocalAccountStore.markSignedIn(context.applicationContext, r.email)
+                            stage = STAGE_PROFILE
+                        } else {
+                            onGoogleEmail(r.email)
+                        }
                     }
                     is GoogleSignIn.Result.Cancelled -> Unit
                     is GoogleSignIn.Result.Failed -> {
@@ -163,7 +170,8 @@ fun AuthFlowHost(
         }
     }
 
-    BackHandler(enabled = stage == STAGE_SIGN_IN || stage == STAGE_SIGN_UP) {
+    BackHandler(enabled = stage == STAGE_SIGN_IN || stage == STAGE_SIGN_UP || stage == STAGE_RESET || stage == STAGE_2FA) {
+        pendingTwoFactor = null
         stage = STAGE_WELCOME
     }
 
@@ -206,25 +214,10 @@ fun AuthFlowHost(
                     val appCtx = context.applicationContext
                     val manager = cloudManager(appCtx)
                     if (manager != null && manager.isCloudConfigured()) {
-                        val result = if (target == STAGE_SIGN_UP) {
-                            manager.signUpWithEmail(email, password)
-                        } else {
-                            manager.signInWithEmail(email, password)
-                        }
-                        if (result.isSuccess) {
-                            // Keep a salted hash on the phone too, so sign-in still works offline.
-                            LocalAccountStore.register(appCtx, email, password)
-                            null
-                        } else {
-                            val err = result.exceptionOrNull()
-                            if (target == STAGE_SIGN_IN && err is java.io.IOException &&
-                                LocalAccountStore.verifyAndSignIn(appCtx, email, password)
-                            ) {
-                                null
-                            } else {
-                                err?.message ?: "Something went wrong. Try again."
-                            }
-                        }
+                        performEmailAuth(
+                            appCtx, manager, target == STAGE_SIGN_UP, email, password,
+                            onTwoFactor = { pendingTwoFactor = it },
+                        )
                     } else if (target == STAGE_SIGN_UP) {
                         LocalAccountStore.register(appCtx, email, password)
                         null
@@ -234,7 +227,7 @@ fun AuthFlowHost(
                         "Incorrect password. Try again or reset it."
                     }
                 },
-                onSuccess = { stage = STAGE_PROFILE },
+                onSuccess = { stage = if (pendingTwoFactor != null) STAGE_2FA else STAGE_PROFILE },
                 onSwitchMode = { email ->
                     prefillEmail = email
                     notice = null
@@ -243,15 +236,47 @@ fun AuthFlowHost(
                 onForgot = { email ->
                     prefillEmail = email
                     if (cloudManager(context)?.isCloudConfigured() == true) {
-                        notice = "Password reset by e-mail is not available yet. Create a new account with another e-mail."
+                        notice = null
+                        stage = STAGE_RESET
                     } else {
                         if (email.isNotBlank()) LocalAccountStore.forgetAccount(context, email)
                         notice = "Saved account removed. Create it again with a new password."
+                        stage = STAGE_SIGN_UP
                     }
-                    stage = STAGE_SIGN_UP
                 },
                 onBack = { stage = STAGE_WELCOME },
             )
+
+            STAGE_RESET -> PasswordResetFlow(
+                initialEmail = prefillEmail,
+                onDone = { stage = STAGE_PROFILE },
+                onBack = { stage = STAGE_SIGN_IN },
+            )
+
+            STAGE_2FA -> {
+                val pending = pendingTwoFactor
+                if (pending == null) {
+                    LaunchedEffect(Unit) { stage = STAGE_WELCOME }
+                } else {
+                    TwoFactorChallenge(
+                        session = pending.session,
+                        info = pending.info,
+                        email = pending.email,
+                        onVerified = { upgraded ->
+                            scope.launch {
+                                cloudManager(context)?.completeSignIn(upgraded)
+                                LocalAccountStore.register(context.applicationContext, pending.email, pending.password)
+                                pendingTwoFactor = null
+                                stage = STAGE_PROFILE
+                            }
+                        },
+                        onCancel = {
+                            pendingTwoFactor = null
+                            stage = STAGE_SIGN_IN
+                        },
+                    )
+                }
+            }
 
             else -> onboardingContent {
                 LocalAccountStore.signOut(context)
@@ -267,6 +292,66 @@ private fun cloudManager(context: android.content.Context): com.rulvix.data.sync
     } catch (_: Throwable) {
         null
     }
+
+/** Password was right, but the account wants a second step before the session is used. */
+private class TwoFactorPending(
+    val session: com.rulvix.core.sync.supabase.SupabaseSession,
+    val info: com.rulvix.core.sync.supabase.SupabaseSecurityInfo,
+    val email: String,
+    val password: String,
+)
+
+private const val GENERIC_AUTH_ERROR = "Something went wrong. Try again."
+
+/** Runs the cloud e-mail sign-up / sign-in. Returns an error message, or null when the user may continue. */
+private suspend fun performEmailAuth(
+    appCtx: android.content.Context,
+    manager: com.rulvix.data.sync.supabase.SupabaseSyncManager,
+    isSignUp: Boolean,
+    email: String,
+    password: String,
+    onTwoFactor: (TwoFactorPending) -> Unit,
+): String? {
+    if (isSignUp) {
+        val created = manager.signUpWithEmail(email, password)
+        if (created.isSuccess) {
+            LocalAccountStore.register(appCtx, email, password)
+            return null
+        }
+        return created.exceptionOrNull()?.message ?: GENERIC_AUTH_ERROR
+    }
+    val attempt = manager.beginEmailSignIn(email, password)
+    val error = attempt.exceptionOrNull()
+    if (error != null) {
+        val wrongLogin = error !is java.io.IOException && error.message?.startsWith("Incorrect") == true
+        if (wrongLogin && LocalAccountStore.hasAccount(appCtx, email) &&
+            LocalAccountStore.verifyAndSignIn(appCtx, email, password)
+        ) {
+            // This account was made on this phone before cloud accounts existed. Move it to the cloud now.
+            val moved = manager.signUpWithEmail(email, password)
+            if (moved.isSuccess) return null
+            LocalAccountStore.signOut(appCtx)
+            val msg = moved.exceptionOrNull()?.message.orEmpty()
+            return if (msg.startsWith("This email already")) {
+                "Incorrect email or password. Use Forgot password to set a new one."
+            } else {
+                msg.ifBlank { GENERIC_AUTH_ERROR }
+            }
+        }
+        if (error is java.io.IOException && LocalAccountStore.verifyAndSignIn(appCtx, email, password)) return null
+        return error.message ?: GENERIC_AUTH_ERROR
+    }
+    val session = attempt.getOrNull() ?: return GENERIC_AUTH_ERROR
+    val info = manager.authClient.getSecurityInfo(session.accessToken).getOrNull()
+        ?: return "Could not check your security settings. Check your connection and try again."
+    if (info.needsSecondStep) {
+        onTwoFactor(TwoFactorPending(session, info, email, password))
+        return null
+    }
+    manager.completeSignIn(session)
+    LocalAccountStore.register(appCtx, email, password)
+    return null
+}
 
 /**
  * Opens Android's own account chooser filtered to Google accounts. It needs no extra permission and
@@ -361,14 +446,16 @@ fun WelcomeScreen(
                     }
                 },
             )
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(16.dp))
+            OrDivider()
+            Spacer(Modifier.height(16.dp))
             AuthButton(
                 text = "Continue with Email",
                 onClick = onEmail,
                 container = NetflixRed,
                 contentColor = Color.White,
             )
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(24.dp))
             AuthButton(
                 text = "Continue as Guest",
                 onClick = onGuest,
@@ -387,7 +474,7 @@ fun WelcomeScreen(
 }
 
 @Composable
-private fun AuthButton(
+internal fun AuthButton(
     text: String,
     onClick: () -> Unit,
     container: Color,
@@ -640,7 +727,7 @@ fun NetflixAuthScreen(
 }
 
 @Composable
-private fun AuthField(
+internal fun AuthField(
     value: String,
     onValueChange: (String) -> Unit,
     label: String,

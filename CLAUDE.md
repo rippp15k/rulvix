@@ -62,3 +62,12 @@ Legacy class names such as `EuthopiarApp` are intentionally kept; do not mass-re
 - `SignOutSection` (`ui/auth/SignOutUi.kt`) is shown at the bottom of App Settings and on the profile chooser.
 - `DetroitProfileUnlockDialog` runs the PIN sequence from `ui/profile/PinOtpEffects.kt` (ENTER -> SCATTER -> VERIFY -> SUCCESS). With *Reduce motion* ON it unlocks immediately.
 - *Reduce motion* lives in Settings > Appearance, default OFF (`PreferencesRepository.reduceMotion`, provided as `LocalReduceMotion`).
+
+## Account security (v43)
+
+- Welcome page order: Google, OR divider, Email, Guest. A successful Google sign-in with a cloud session skips the local password step.
+- Old phone-only accounts are migrated to Supabase on the first correct sign-in (`performEmailAuth` in `AuthScreens.kt`).
+- Password reset (`AccountRecoveryFlows.kt`): Google (same e-mail, then `PUT /auth/v1/user`) or e-mail code (`/auth/v1/recover` then verify type `recovery`).
+- 2FA: TOTP uses Supabase MFA (`/auth/v1/factors`); e-mail code uses `/auth/v1/otp` and the `email_2fa` user-metadata flag. Both are enforced client-side after the password step (`TwoFactorChallenge`). Passkeys are not implemented.
+- `OtpCodeEntry` reuses `PinOtpStage` (6 boxes) so code entry has the same animation as the PIN.
+- E-mail setup, templates and logo: `docs/EMAIL_SETUP.md`, `docs/email-templates/`. The launcher icon and e-mail logo come from the red "R" artwork; in-app logos were left unchanged on purpose.

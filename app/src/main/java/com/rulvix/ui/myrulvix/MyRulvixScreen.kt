@@ -93,6 +93,7 @@ fun MyRulvixScreen(
 
     var menuOpen by remember { mutableStateOf(false) }
     var showManage by remember { mutableStateOf(false) }
+    var showSecurity by remember { mutableStateOf(false) }
     var showSwitcher by remember { mutableStateOf(false) }
     val unread by com.rulvix.data.notifications.ReleaseNotifications.unread.collectAsState()
 
@@ -365,8 +366,12 @@ fun MyRulvixScreen(
             onManageProfiles = { menuOpen = false; showManage = true },
             onSwitchLocked = { menuOpen = false; showSwitcher = true },
             onOpenAppSettings = { menuOpen = false; onOpenAppSettings() },
-            onOpenHelp = { menuOpen = false; onOpenHelp() }
+            onOpenHelp = { menuOpen = false; onOpenHelp() },
+            onOpenSecurity = { menuOpen = false; showSecurity = true },
         )
+    }
+    if (showSecurity) {
+        com.rulvix.ui.security.SecurityScreen(onClose = { showSecurity = false })
     }
     if (showSwitcher) {
         com.rulvix.ui.profile.QuickProfileSwitcherDialog(

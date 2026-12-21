@@ -62,10 +62,13 @@ fun PinOtpStage(
     modifier: Modifier = Modifier,
     boxSize: Dp = 52.dp,
     stageHeight: Dp = 112.dp,
+    count: Int = 4,
+    gap: Dp = 12.dp,
+    maskDigits: Boolean = true,
 ) {
     val reduceMotion = LocalReduceMotion.current
     val density = LocalDensity.current
-    val gapPx = with(density) { 12.dp.toPx() }
+    val gapPx = with(density) { gap.toPx() }
     val boxPx = with(density) { boxSize.toPx() }
     val stepPx = boxPx + gapPx
     val bulgePx = with(density) { 40.dp.toPx() }
@@ -107,15 +110,15 @@ fun PinOtpStage(
     ) {
         if (phase == PinPhase.ENTER || phase == PinPhase.SCATTER) {
             val t = scatter.value
-            for (i in 0 until 4) {
-                val startX = (i - 1.5f) * stepPx
+            for (i in 0 until count) {
+                val startX = (i - (count - 1) / 2f) * stepPx
                 val theta = i * (PI.toFloat() / 2f) + t * 2f * PI.toFloat() * 1.25f
                 val bulge = sin(PI.toFloat() * t) * bulgePx
                 val spin = if (i % 2 == 0) 1f else -1f
                 PinOtpBox(
                     char = pin.getOrNull(i),
-                    masked = i != pin.length - 1 || phase != PinPhase.ENTER,
-                    active = phase == PinPhase.ENTER && i == pin.length && pin.length < 4,
+                    masked = maskDigits && (i != pin.length - 1 || phase != PinPhase.ENTER),
+                    active = phase == PinPhase.ENTER && i == pin.length && pin.length < count,
                     isError = isError,
                     size = boxSize,
                     modifier = Modifier.graphicsLayer {

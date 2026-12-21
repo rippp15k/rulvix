@@ -106,6 +106,8 @@ Requirements: Android 8.0 (API 26) or newer, about 3 GB RAM or more recommended,
 - Multiple local profiles with optional PIN lock and 24 original, code-drawn avatars.
 - Welcome flow with **Continue with Email**, **Continue with Google** or **Continue as Guest**, and a **Sign Out** button in App Settings and on the profile chooser.
 - PIN unlock with an animated verify sequence (boxes, progress ring, success burst).
+- **Security** page in the profile menu: two-step sign-in with an authenticator app (TOTP) or an e-mail code. Passkeys are planned.
+- **Forgot password**: reset with the same Google account or with a 6-digit e-mail code (same animated code entry as the PIN).
 - Google Sign-In through Android Credential Manager, with an optional Supabase session for cloud sync.
 
 ### Plugins
@@ -125,6 +127,8 @@ Requirements: Android 8.0 (API 26) or newer, about 3 GB RAM or more recommended,
 | Manual subtitle sync | Stable | Always available as a fallback |
 | Subtitle **auto-sync** | Experimental | Needs the Silero VAD model; see [Troubleshooting](#troubleshooting) |
 | Google Sign-In | Working | Needs a Web client ID and an Android OAuth client matching the signing key |
+| E-mail accounts, 2FA, password reset | Beta | Needs the Supabase and Brevo setup in [docs/EMAIL_SETUP.md](docs/EMAIL_SETUP.md) |
+| Passkeys | Planned | Needs a web domain; Supabase passkeys are still experimental |
 | Cloud sync (Supabase) | Beta | Implemented, still being validated end to end |
 | Music tab | Planned | Currently a "Coming soon" screen |
 | Smart Downloads | Planned | Not built yet |
@@ -265,6 +269,7 @@ Security model and responsible disclosure: [SECURITY.md](SECURITY.md).
 | Document | Purpose |
 | --- | --- |
 | [docs/BUILD.md](docs/BUILD.md) | Step-by-step build and release guide |
+| [docs/EMAIL_SETUP.md](docs/EMAIL_SETUP.md) | Brevo SMTP, Supabase e-mail templates, 2FA and password reset |
 | [docs/AUTO_UPDATE.md](docs/AUTO_UPDATE.md) | How versioning and in-app updates work |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Code layout and key design decisions |
 | [docs/supabase_schema.sql](docs/supabase_schema.sql) | Database schema for cloud sync |

@@ -374,23 +374,49 @@ fun ProfileChooserScreen(
                 animationSpec = infiniteRepeatable(tween(900, easing = LinearEasing), RepeatMode.Restart),
                 label = "spinAngle"
             )
+            val ringDp = 140.dp
+            val ringPx = with(density) { ringDp.toPx() }
             Canvas(
                 modifier = Modifier
-                    .align(Alignment.Center)
-                    .padding(top = 220.dp)
-                    .size(44.dp)
+                    .size(ringDp)
                     .graphicsLayer {
+                        // Sits exactly around the avatar once it has glided to the centre.
+                        translationX = screenW / 2f - ringPx / 2f
+                        translationY = screenH * 0.46f - ringPx / 2f
                         alpha = smooth((pick.value - 0.2f) / 0.12f) * (1f - smooth((pick.value - 0.52f) / 0.08f))
                     }
             ) {
-                drawArc(
-                    color = NetflixRed,
-                    startAngle = angle,
-                    sweepAngle = 260f,
-                    useCenter = false,
-                    style = Stroke(width = 4.dp.toPx(), cap = StrokeCap.Round),
-                    size = Size(size.width, size.height)
+                val strokePx = 4.dp.toPx()
+                val inset = strokePx / 2f + 2.dp.toPx()
+                val corner = androidx.compose.ui.geometry.CornerRadius(14.dp.toPx())
+                drawRoundRect(
+                    color = Color.White.copy(alpha = 0.12f),
+                    topLeft = androidx.compose.ui.geometry.Offset(inset, inset),
+                    size = Size(size.width - inset * 2f, size.height - inset * 2f),
+                    cornerRadius = corner,
+                    style = Stroke(width = strokePx)
                 )
+                val outline = androidx.compose.ui.graphics.Path().apply {
+                    addRoundRect(
+                        androidx.compose.ui.geometry.RoundRect(
+                            left = inset, top = inset, right = size.width - inset, bottom = size.height - inset,
+                            cornerRadius = corner
+                        )
+                    )
+                }
+                val measure = androidx.compose.ui.graphics.PathMeasure()
+                measure.setPath(outline, false)
+                val len = measure.length
+                val seg = len * 0.28f
+                val start = (angle / 360f) * len
+                val piece = androidx.compose.ui.graphics.Path()
+                if (start + seg <= len) {
+                    measure.getSegment(start, start + seg, piece, true)
+                } else {
+                    measure.getSegment(start, len, piece, true)
+                    measure.getSegment(0f, start + seg - len, piece, true)
+                }
+                drawPath(piece, color = NetflixRed, style = Stroke(width = strokePx, cap = StrokeCap.Round))
             }
         }
 

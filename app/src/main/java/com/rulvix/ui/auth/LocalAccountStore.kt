@@ -84,6 +84,11 @@ object LocalAccountStore {
             .apply()
     }
 
+    /** Marks the phone as signed in with a cloud account (no local password hash is stored for it). */
+    fun markSignedIn(context: Context, email: String) {
+        prefs(context).edit().putString(KEY_MODE, Mode.GOOGLE.name).putString(KEY_EMAIL, norm(email)).apply()
+    }
+
     fun verifyAndSignIn(context: Context, email: String, password: String): Boolean {
         val e = norm(email)
         val p = prefs(context)

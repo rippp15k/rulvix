@@ -6,7 +6,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -15,6 +20,17 @@ import java.io.IOException
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+
+/** What the account has switched on, read from the Supabase user record. */
+data class SupabaseSecurityInfo(
+    val verifiedTotpFactorId: String?,
+    val emailTwoFactor: Boolean,
+) {
+    val needsSecondStep: Boolean get() = verifiedTotpFactorId != null || emailTwoFactor
+}
+
+/** Result of starting an authenticator-app enrollment. */
+data class SupabaseTotpEnrollment(val factorId: String, val secret: String, val uri: String)
 
 class SupabaseAuthClient(
     private val supabaseUrl: String = BuildConfig.SUPABASE_URL.trimEnd('/'),
@@ -172,6 +188,145 @@ class SupabaseAuthClient(
             }
         } catch (e: Exception) {
             Result.failure(e)
+        }
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // E-mail codes, password reset, security (2FA)
+    // ---------------------------------------------------------------------------------------------
+
+    /** Sends a 6-digit sign-in code to an existing account (used as the e-mail second step). */
+    suspend fun sendEmailCode(email: String): Result<Unit> =
+        call("POST", "/auth/v1/otp", buildJsonObject { put("email", email); put("create_user", false) }.toString(), null)
+            .map { }
+
+    /** Sends a 6-digit password-reset code. Needs working SMTP in Supabase. */
+    suspend fun sendRecoveryCode(email: String): Result<Unit> =
+        call("POST", "/auth/v1/recover", buildJsonObject { put("email", email) }.toString(), null)
+            .map { }
+
+    /** Verifies an e-mail code. [type] is "email" for sign-in codes and "recovery" for reset codes. */
+    suspend fun verifyEmailCode(email: String, code: String, type: String): Result<SupabaseSession> =
+        call(
+            "POST", "/auth/v1/verify",
+            buildJsonObject { put("type", type); put("email", email); put("token", code.trim()) }.toString(),
+            null,
+        ).mapCatching { mapToSession(json.decodeFromString<SupabaseAuthTokenResponse>(it.toString())) }
+
+    suspend fun updatePassword(accessToken: String, newPassword: String): Result<Unit> =
+        call("PUT", "/auth/v1/user", buildJsonObject { put("password", newPassword) }.toString(), accessToken)
+            .map { }
+
+    /** Stores the "e-mail code as second step" switch in the user's metadata. */
+    suspend fun setEmailTwoFactor(accessToken: String, enabled: Boolean): Result<Unit> =
+        call(
+            "PUT", "/auth/v1/user",
+            buildJsonObject { put("data", buildJsonObject { put("email_2fa", enabled) }) }.toString(),
+            accessToken,
+        ).map { }
+
+    suspend fun getSecurityInfo(accessToken: String): Result<SupabaseSecurityInfo> =
+        call("GET", "/auth/v1/user", null, accessToken).map { obj ->
+            val factors = obj["factors"] as? JsonArray
+            val totpId = factors
+                ?.mapNotNull { it as? JsonObject }
+                ?.firstOrNull {
+                    it["factor_type"]?.jsonPrimitive?.content == "totp" &&
+                        it["status"]?.jsonPrimitive?.content == "verified"
+                }
+                ?.get("id")?.jsonPrimitive?.content
+            val meta = obj["user_metadata"] as? JsonObject
+            val email2fa = meta?.get("email_2fa")?.jsonPrimitive?.booleanOrNull == true
+            SupabaseSecurityInfo(totpId, email2fa)
+        }
+
+    suspend fun enrollTotp(accessToken: String): Result<SupabaseTotpEnrollment> =
+        call(
+            "POST", "/auth/v1/factors",
+            buildJsonObject {
+                put("factor_type", "totp")
+                put("friendly_name", "Rulvix-" + (System.currentTimeMillis() / 1000L))
+                put("issuer", "Rulvix")
+            }.toString(),
+            accessToken,
+        ).mapCatching { obj ->
+            val totp = obj["totp"] as? JsonObject ?: throw IllegalStateException("Authenticator setup failed.")
+            SupabaseTotpEnrollment(
+                factorId = obj["id"]?.jsonPrimitive?.content ?: throw IllegalStateException("Authenticator setup failed."),
+                secret = totp["secret"]?.jsonPrimitive?.content ?: "",
+                uri = totp["uri"]?.jsonPrimitive?.content ?: "",
+            )
+        }
+
+    /** Challenge + verify in one go. On success returns the upgraded (AAL2) session. */
+    suspend fun verifyTotp(accessToken: String, factorId: String, code: String): Result<SupabaseSession> {
+        val challenge = call("POST", "/auth/v1/factors/$factorId/challenge", "{}", accessToken)
+            .getOrElse { return Result.failure(it) }
+        val challengeId = challenge["id"]?.jsonPrimitive?.content
+            ?: return Result.failure(IllegalStateException("Could not start the check. Try again."))
+        return call(
+            "POST", "/auth/v1/factors/$factorId/verify",
+            buildJsonObject { put("challenge_id", challengeId); put("code", code.trim()) }.toString(),
+            accessToken,
+        ).mapCatching { mapToSession(json.decodeFromString<SupabaseAuthTokenResponse>(it.toString())) }
+    }
+
+    suspend fun unenrollFactor(accessToken: String, factorId: String): Result<Unit> =
+        call("DELETE", "/auth/v1/factors/$factorId", null, accessToken).map { }
+
+    private suspend fun call(
+        method: String,
+        path: String,
+        bodyJson: String?,
+        accessToken: String?,
+    ): Result<JsonObject> = withContext(Dispatchers.IO) {
+        try {
+            val builder = Request.Builder()
+                .url(supabaseUrl + path)
+                .header("apikey", anonKey)
+                .header("Content-Type", "application/json")
+            if (accessToken != null) builder.header("Authorization", "Bearer $accessToken")
+            val body = bodyJson?.toRequestBody(jsonMediaType)
+            when (method) {
+                "GET" -> builder.get()
+                "POST" -> builder.post(body ?: "{}".toRequestBody(jsonMediaType))
+                "PUT" -> builder.put(body ?: "{}".toRequestBody(jsonMediaType))
+                else -> builder.delete(body)
+            }
+            httpClient.newCall(builder.build()).execute().use { response ->
+                updateClockSkew(response.header("Date"))
+                val raw = response.body?.string() ?: ""
+                if (!response.isSuccessful) {
+                    return@withContext Result.failure(IllegalStateException(friendlyError(response.code, raw)))
+                }
+                val parsed = if (raw.isBlank()) JsonObject(emptyMap()) else json.parseToJsonElement(raw) as? JsonObject
+                Result.success(parsed ?: JsonObject(emptyMap()))
+            }
+        } catch (e: IOException) {
+            Result.failure(IOException("No connection. Check your internet and try again.", e))
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    private fun friendlyError(code: Int, raw: String): String {
+        val obj = try { json.parseToJsonElement(raw) as? JsonObject } catch (_: Exception) { null }
+        val msg = obj?.get("msg")?.jsonPrimitive?.content
+            ?: obj?.get("message")?.jsonPrimitive?.content
+            ?: obj?.get("error_description")?.jsonPrimitive?.content
+            ?: ""
+        val l = (msg + " " + raw).lowercase(Locale.ROOT)
+        return when {
+            l.contains("expired") || l.contains("otp_expired") -> "That code expired. Request a new one."
+            l.contains("invalid") && (l.contains("token") || l.contains("code") || l.contains("totp")) -> "Wrong code. Try again."
+            l.contains("rate limit") || code == 429 -> "Too many requests. Wait a minute and try again."
+            l.contains("error sending") || l.contains("smtp") -> "The email could not be sent. Check the SMTP settings in Supabase (see docs/EMAIL_SETUP.md)."
+            l.contains("signups not allowed") || l.contains("user not found") -> "No account with that email."
+            l.contains("same password") -> "Pick a different password than the old one."
+            l.contains("weak") || l.contains("at least") -> "Password is too weak. Use at least 6 characters."
+            l.contains("aal2") -> "Verify your authenticator code first."
+            msg.isNotBlank() -> msg
+            else -> "Request failed [HTTP $code]"
         }
     }
 

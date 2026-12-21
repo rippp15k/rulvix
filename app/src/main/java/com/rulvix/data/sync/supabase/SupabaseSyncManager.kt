@@ -309,6 +309,33 @@ class SupabaseSyncManager private constructor(
         adoptSession(authClient.signUpWithPassword(email, password))
     }
 
+    /** Step 1 of an e-mail sign-in: checks the password but does not start syncing yet (2FA may follow). */
+    suspend fun beginEmailSignIn(email: String, password: String): Result<SupabaseSession> = withContext(Dispatchers.IO) {
+        if (!isCloudConfigured()) return@withContext Result.failure(IllegalStateException("Cloud sync is not configured"))
+        authClient.signInWithPassword(email, password)
+    }
+
+    /** Makes [session] the active cloud session and starts the first sync. */
+    suspend fun completeSignIn(session: SupabaseSession): Result<SupabaseSession> = withContext(Dispatchers.IO) {
+        adoptSession(Result.success(session))
+    }
+
+    /** Replaces the stored session (for example after the authenticator check upgraded it). No full re-sync. */
+    suspend fun replaceSession(session: SupabaseSession) = withContext(Dispatchers.IO) {
+        currentSessionCache = session
+        preferencesRepository.setSupabaseSession(session)
+    }
+
+    /** A usable access token for the signed-in cloud account, refreshing it when it is about to expire. */
+    suspend fun validAccessToken(): String? = withContext(Dispatchers.IO) {
+        val s = currentSessionCache ?: preferencesRepository.supabaseSession.first() ?: return@withContext null
+        if (s.expiresAtMs - 60_000L > System.currentTimeMillis()) return@withContext s.accessToken
+        val refreshed = authClient.refreshSession(s.refreshToken).getOrNull() ?: return@withContext null
+        currentSessionCache = refreshed
+        preferencesRepository.setSupabaseSession(refreshed)
+        refreshed.accessToken
+    }
+
     private suspend fun adoptSession(result: Result<SupabaseSession>): Result<SupabaseSession> {
         result.onSuccess { session ->
             sessionGeneration.incrementAndGet()
