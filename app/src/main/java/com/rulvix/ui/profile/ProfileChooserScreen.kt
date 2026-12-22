@@ -308,7 +308,7 @@ fun ProfileChooserScreen(
                 }
             }
             if (!editMode && pickedId == null) {
-                Spacer(Modifier.height(4.dp))
+                Spacer(Modifier.height(24.dp))
                 com.rulvix.ui.auth.SignOutSection()
             }
             Spacer(Modifier.height(16.dp))

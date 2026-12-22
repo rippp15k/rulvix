@@ -135,7 +135,7 @@ fun EuthopiarTheme(
     if (!view.isInEditMode) {
         SideEffect {
             val window = (view.context as? Activity)?.window
-            view.isHapticFeedbackEnabled = false
+            view.isHapticFeedbackEnabled = true
             if (window != null) {
                 val insetsController = WindowCompat.getInsetsController(window, view)
                 insetsController.isAppearanceLightStatusBars = false
@@ -147,7 +147,6 @@ fun EuthopiarTheme(
     val windowDimensions = rememberWindowDimensions()
 
     CompositionLocalProvider(
-        LocalHapticFeedback provides NoHapticFeedback,
         LocalReduceMotion provides reduceMotion,
         LocalAmoledMode provides isAmoled,
         LocalUiBlurEnabled provides preferenceUiBlur,
@@ -158,12 +157,14 @@ fun EuthopiarTheme(
             colorScheme = colorScheme,
             typography = AdaptiveTypography.getTypography(windowDimensions.isTV),
             shapes = AppShapes,
-            content = content
+            content = {
+                // One place gives every default clickable its press effect.
+                CompositionLocalProvider(
+                    androidx.compose.foundation.LocalIndication provides
+                        remember(reduceMotion) { PressIndication(reduceMotion) },
+                    content = content
+                )
+            }
         )
     }
-}
-
-/** Haptics are disabled app-wide (they cause jank on low-end devices). */
-private object NoHapticFeedback : HapticFeedback {
-    override fun performHapticFeedback(hapticFeedbackType: HapticFeedbackType) {}
 }

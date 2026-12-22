@@ -115,3 +115,8 @@ Legacy class names such as `EuthopiarApp` are intentionally kept; do not mass-re
 ## v50: account switching and sign-in
 - Each account keeps one local backup (`files/account_backups/db_<userId>.db` + `profiles_<userId>.json`). Switching accounts backs up, wipes, then restores the incoming account's backup before the cloud merge. Never prune other accounts' backups or overwrite one with an empty profile list. If the backup fails, do not wipe.
 - Google button shows a spinner while signing in. A restored "signed in" stage is reset when signed out (was a black screen).
+
+## v51: sign out, haptics, press feedback
+- Sign out only through `AppSignOut.start` / `SignOutDialog` (own scope, hard time limits, not dismissable while running). Do not call `SupabaseSyncManager.signOut` from a screen.
+- Haptics are enabled again (user request). This replaces any earlier "no haptics" rule.
+- Default press feedback lives in `ui/theme/PressIndication.kt`, provided in `Theme.kt`.

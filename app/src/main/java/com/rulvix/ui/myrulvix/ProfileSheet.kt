@@ -78,35 +78,7 @@ fun ProfileSheet(
     val scope = rememberCoroutineScope()
     val appContext = LocalContext.current
     var confirmSignOut by remember { mutableStateOf(false) }
-    if (confirmSignOut) {
-        AlertDialog(
-            onDismissRequest = { confirmSignOut = false },
-            containerColor = Color(0xFF1C1C1C),
-            title = { Text("Sign out of Rulvix-?", color = Color.White) },
-            text = {
-                Text(
-                    "You will go back to the Welcome page. Your profiles and lists stay on this phone.",
-                    color = Color(0xFFD0D0D0)
-                )
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    confirmSignOut = false
-                    scope.launch {
-                        try {
-                            com.rulvix.data.sync.supabase.SupabaseSyncManager.getInstance(appContext).signOut()
-                        } catch (_: Throwable) {
-                        }
-                        com.rulvix.ui.auth.GoogleSignIn.clearState(appContext)
-                        com.rulvix.ui.auth.LocalAccountStore.signOutFromApp(appContext)
-                    }
-                }) { Text("Sign Out", color = Color(0xFFE50914)) }
-            },
-            dismissButton = {
-                TextButton(onClick = { confirmSignOut = false }) { Text("Cancel", color = Color.White) }
-            }
-        )
-    }
+    if (confirmSignOut) com.rulvix.ui.auth.SignOutDialog(onDismiss = { confirmSignOut = false })
     fun close(after: () -> Unit) {
         scope.launch { sheetState.hide() }.invokeOnCompletion { after() }
     }

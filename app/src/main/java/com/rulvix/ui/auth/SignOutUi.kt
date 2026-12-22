@@ -1,22 +1,17 @@
 package com.rulvix.ui.auth
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -28,27 +23,95 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CoroutineScope
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.runtime.collectAsState
+import androidx.compose.foundation.background
 
 private val SignOutRed = Color(0xFFE50914)
 
 /**
- * Signs the user out of the app: ends the cloud session, clears the Google sign-in state and shows the
- * Welcome page again. Local profiles stay on the phone; cloud data stays in the account.
+ * Signs out: saves to the cloud, ends the session, then shows the Welcome page. It runs in its own scope so
+ * closing a screen cannot cancel it half way, and every network step has a hard time limit.
  */
-suspend fun performAppSignOut(context: android.content.Context) {
-    val appContext = context.applicationContext
-    try {
-        val manager = com.rulvix.data.sync.supabase.SupabaseSyncManager.getInstance(appContext)
-        // Push anything not yet in the cloud first, so signing out never loses profiles or history.
-        kotlinx.coroutines.withTimeoutOrNull(8_000L) { manager.syncAll() }
-        manager.signOut()
-    } catch (_: Throwable) {
+object AppSignOut {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val _inProgress = MutableStateFlow(false)
+    val inProgress: StateFlow<Boolean> = _inProgress.asStateFlow()
+
+    fun start(context: android.content.Context) {
+        if (_inProgress.value) return
+        _inProgress.value = true
+        val appContext = context.applicationContext
+        scope.launch {
+            try {
+                val manager = com.rulvix.data.sync.supabase.SupabaseSyncManager.getInstance(appContext)
+                // Push anything not yet in the cloud. Local data stays on the phone if this is too slow.
+                limited(4_000L) { manager.syncAll() }
+                limited(2_000L) { manager.signOut() }
+                limited(1_000L) { GoogleSignIn.clearState(appContext) }
+            } finally {
+                LocalAccountStore.signOutFromApp(appContext)
+                _inProgress.value = false
+            }
+        }
     }
-    try {
-        GoogleSignIn.clearState(appContext)
-    } catch (_: Throwable) {
+
+    /** Waits at most [millis]; join() can always time out, even if the request itself cannot be interrupted. */
+    private suspend fun limited(millis: Long, block: suspend () -> Unit) {
+        val job = scope.launch(Dispatchers.IO) { runCatching { block() } }
+        if (withTimeoutOrNull(millis) { job.join() } == null) job.cancel()
     }
-    LocalAccountStore.signOutFromApp(appContext)
+}
+
+/** Confirm dialog for signing out. It cannot be dismissed while signing out is running. */
+@Composable
+fun SignOutDialog(onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    val busy by AppSignOut.inProgress.collectAsState()
+    Dialog(onDismissRequest = { if (!busy) onDismiss() }) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(24.dp))
+                .background(Color(0xFF181818))
+                .padding(24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Text("Sign out of Rulvix-?", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(10.dp))
+            Text(
+                "Your profiles, PINs and history come back when you sign in again.",
+                color = Color(0xFFB8B8B8),
+                fontSize = 14.sp,
+                lineHeight = 20.sp,
+                textAlign = TextAlign.Center,
+            )
+            Spacer(Modifier.height(24.dp))
+            AuthButton(
+                text = "Sign Out",
+                onClick = { AppSignOut.start(context) },
+                container = SignOutRed,
+                contentColor = Color.White,
+                loading = busy,
+            )
+            Spacer(Modifier.height(10.dp))
+            AuthButton(
+                text = "Cancel",
+                onClick = onDismiss,
+                container = Color(0xFF2A2A2A),
+                contentColor = Color.White,
+                enabled = !busy,
+            )
+        }
+    }
 }
 
 /**
@@ -58,16 +121,7 @@ suspend fun performAppSignOut(context: android.content.Context) {
 @Composable
 fun SignOutSection(modifier: Modifier = Modifier) {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     var confirm by remember { mutableStateOf(false) }
-    var signingOut by remember { mutableStateOf(false) }
-    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
-    fun buzz() {
-        try {
-            haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
-        } catch (_: Throwable) {
-        }
-    }
     val email = remember { LocalAccountStore.currentEmail(context) }
 
     Column(
@@ -83,54 +137,12 @@ fun SignOutSection(modifier: Modifier = Modifier) {
         Spacer(Modifier.height(8.dp))
         AuthButton(
             text = "Sign Out",
-            onClick = {
-                buzz()
-                confirm = true
-            },
+            onClick = { confirm = true },
             container = Color(0xFF262626),
             contentColor = Color.White,
             modifier = Modifier.padding(horizontal = 24.dp),
         )
     }
 
-    if (confirm) {
-        AlertDialog(
-            onDismissRequest = { confirm = false },
-            containerColor = Color(0xFF1C1C1C),
-            title = { Text("Sign out of Rulvix-?", color = Color.White) },
-            text = {
-                Text(
-                    "Your profiles, PINs and history are saved to your account first, then you go back to the Welcome page. They come back when you sign in again.",
-                    color = Color(0xFFD0D0D0),
-                )
-            },
-            confirmButton = {
-                TextButton(
-                    enabled = !signingOut,
-                    onClick = {
-                        buzz()
-                        signingOut = true
-                        scope.launch {
-                            performAppSignOut(context)
-                            signingOut = false
-                            confirm = false
-                        }
-                    },
-                ) {
-                    if (signingOut) {
-                        androidx.compose.material3.CircularProgressIndicator(
-                            color = SignOutRed,
-                            strokeWidth = 2.dp,
-                            modifier = Modifier.height(18.dp).width(18.dp),
-                        )
-                    } else {
-                        Text("Sign Out", color = SignOutRed)
-                    }
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { confirm = false }) { Text("Cancel", color = Color.White) }
-            },
-        )
-    }
+    if (confirm) SignOutDialog(onDismiss = { confirm = false })
 }
