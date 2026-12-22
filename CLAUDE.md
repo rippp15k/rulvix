@@ -104,3 +104,10 @@ Legacy class names such as `EuthopiarApp` are intentionally kept; do not mass-re
 - v46 wiped local data on account switch and lost unsynced data. Now `SupabaseSyncManager.prepareAccountOwner` first copies the database and profile list to `files/account_backups` (keeps the 6 newest files) and wipes only if that worked. Sign Out pushes pending changes first (8 s limit) and shows a spinner.
 - Sign-in now waits (max 10 s) for the first cloud restore so profiles and history are on the phone when the app opens. If no profile exists afterwards, setup is offered (`AppNavHost` signed-out branch, plus a 5 s safety net when `firstRunCompleted` is true but the profile list is empty).
 - Haptics rule changed: short vibration is allowed and wanted on risky or confirming actions (Sign Out button and confirm, PIN confirmation, `AuthButton` taps). Still no haptics for scrolling or decoration.
+
+## Build fix and ghost "Guest" profile (v49)
+
+- v48 failed to compile: `drawscope.scale` was called fully qualified in `AuthKit.kt`. It is now imported.
+- With an empty local profile list, `buildLocalCloudProfiles` invented a `default_user` profile and pushed it, which could overwrite the account's real cloud profile. It now pushes nothing.
+- Editing the stand-in "Guest" silently did nothing; `updateProfile` now creates a real profile when the list is empty. `mergeRemoteProfiles` no longer crashes when every cloud row is deleted.
+- Account switch also clears synced/deleted profile ids and the sync cursor. On launch with no profile, a full cloud restore is tried before profile setup is offered.

@@ -420,8 +420,14 @@ fun AppNavHost(
         // Safety net: an app with no profile at all (for example after an account switch) offers profile
         // setup after the account restore had a few seconds to finish.
         LaunchedEffect(firstRunCompleted) {
-            if (firstRunCompleted == true) {
-                delay(5_000L)
+            if (firstRunCompleted == true && profileManager.profiles.value.isEmpty()) {
+                runCatching {
+                    kotlinx.coroutines.withTimeoutOrNull(10_000L) {
+                        preferencesRepository.clearSupabaseSyncCache()
+                        com.rulvix.data.sync.supabase.SupabaseSyncManager.getInstance(context.applicationContext)
+                            .syncAll(forceFull = true, isInitialSignInRestore = true)
+                    }
+                }
                 if (profileManager.profiles.value.isEmpty() &&
                     !com.rulvix.ui.auth.LocalAccountStore.signedOut.value
                 ) {

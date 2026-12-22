@@ -362,6 +362,7 @@ class SupabaseSyncManager private constructor(
             playbackHistoryDao.deleteEverything()
             watchlistDao.deleteEverything()
             profileManager.resetForAccountSwitch()
+            preferencesRepository.clearSupabaseSyncCache()
         }
         return true
     }
@@ -595,17 +596,8 @@ class SupabaseSyncManager private constructor(
                 )
             }
         } else {
-            listOf(
-                CloudUserProfile(
-                    profileId = "default_user",
-                    userId = session.userId,
-                    name = session.displayName?.trim()?.ifBlank { null } ?: "Primary",
-                    profileType = "ADMIN",
-                    avatarId = com.rulvix.data.profile.DEFAULT_AVATAR_ID,
-                    customAvatarUrl = sanitizeCloudUrl(session.avatarUrl),
-                    clientUpdatedAtMs = now
-                )
-            )
+            // Nothing local: push nothing. A stand-in profile here would overwrite the account's real one.
+            emptyList()
         }
         val activeIds = activeList.map { it.profileId }.toSet()
         val pendingDeletedIds = profileManager.getPendingDeletedProfileIds()
@@ -633,6 +625,7 @@ class SupabaseSyncManager private constructor(
         remoteMatchedProfiles: List<CloudUserProfile>? = null
     ): Result<Unit> {
         val (cloudProfiles, pendingDeletedIds) = buildLocalCloudProfiles(session, System.currentTimeMillis())
+        if (cloudProfiles.isEmpty()) return Result.success(Unit)
         val activeIds = cloudProfiles.filterNot { it.isDeleted }.map { it.profileId }.toSet()
         val localHash = SyncEfficiencyPolicy.hashProfiles(cloudProfiles)
         if (!forcePush && pendingDeletedIds.isEmpty()) {

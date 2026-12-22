@@ -331,7 +331,11 @@ class ProfileManager private constructor(context: Context) {
         saveProfiles(emptyList())
         _activeProfileId.value = "default_user"
         _activeProfile.value = placeholderProfile()
-        prefs.edit().remove(KEY_ACTIVE_ID).apply()
+        prefs.edit()
+            .remove(KEY_ACTIVE_ID)
+            .remove(KEY_SYNCED_PROFILE_IDS)
+            .remove(KEY_DELETED_PROFILE_IDS)
+            .apply()
         lockAllProfiles()
     }
 
@@ -488,7 +492,12 @@ class ProfileManager private constructor(context: Context) {
     fun updateProfile(updated: UserProfile): Boolean {
         val currentList = _profiles.value
         val index = currentList.indexOfFirst { it.id == updated.id }
-        if (index == -1) return false
+        if (index == -1) {
+            // With no saved profile the app shows a stand-in; editing it must create a real one.
+            if (currentList.isNotEmpty()) return false
+            addProfile(updated)
+            return true
+        }
         val finalProfile = if (!updated.pin.isNullOrBlank()) {
             updated.copy(
                 pin = null,
@@ -710,7 +719,7 @@ class ProfileManager private constructor(context: Context) {
         val finalList = enforceCosmeticExclusivity(currentMap.values.toList().ifEmpty { defaultProfiles() })
         saveProfiles(finalList)
         val currentActiveId = _activeProfileId.value
-        val resolvedActive = finalList.firstOrNull { it.id == currentActiveId } ?: finalList.first()
+        val resolvedActive = finalList.firstOrNull { it.id == currentActiveId } ?: finalList.firstOrNull() ?: placeholderProfile()
         _activeProfile.value = resolvedActive
         if (currentActiveId != resolvedActive.id) {
             _activeProfileId.value = resolvedActive.id

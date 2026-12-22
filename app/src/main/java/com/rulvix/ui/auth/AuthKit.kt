@@ -43,6 +43,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
@@ -236,7 +237,7 @@ fun GoogleLogo(modifier: Modifier = Modifier) {
     }
     androidx.compose.foundation.Canvas(modifier = modifier) {
         val k = size.minDimension / 48f
-        androidx.compose.ui.graphics.drawscope.scale(k, k, pivot = Offset.Zero) {
+        scale(k, k, pivot = Offset.Zero) {
             parsed.forEach { (color, path) -> drawPath(path, color) }
         }
     }
