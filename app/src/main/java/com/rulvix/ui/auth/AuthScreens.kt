@@ -116,6 +116,11 @@ fun AuthFlowHost(
             if (LocalAccountStore.mode(context) != LocalAccountStore.Mode.NONE) STAGE_PROFILE else STAGE_WELCOME
         )
     }
+    // A restored "signed in" stage must not survive a sign out (it showed as a black screen).
+    if (stage == STAGE_PROFILE && LocalAccountStore.mode(context) == LocalAccountStore.Mode.NONE) {
+        stage = STAGE_WELCOME
+    }
+    var googleBusy by remember { mutableStateOf(false) }
     var prefillEmail by rememberSaveable { mutableStateOf("") }
     var notice by rememberSaveable { mutableStateOf<String?>(null) }
     var pendingTwoFactor by remember { mutableStateOf<TwoFactorPending?>(null) }
@@ -125,8 +130,10 @@ fun AuthFlowHost(
         notice = null
         if (!GoogleSignIn.isConfigured(context)) {
             notice = "Google sign-in is not set up in this build yet. Continue with email instead."
-        } else {
+        } else if (!googleBusy) {
+            googleBusy = true
             scope.launch {
+              try {
                 when (val r = GoogleSignIn.signIn(context)) {
                     is GoogleSignIn.Result.Success -> {
                         // Google creates the Rulvix account automatically the first time; profiles, PINs and
@@ -149,6 +156,9 @@ fun AuthFlowHost(
                     is GoogleSignIn.Result.Failed ->
                         notice = "Google sign-in failed (" + r.message + "). Continue with email instead."
                 }
+              } finally {
+                  googleBusy = false
+              }
             }
         }
     }
@@ -177,6 +187,7 @@ fun AuthFlowHost(
             STAGE_WELCOME -> WelcomeScreen(
                 posterUrls = posterUrls,
                 notice = notice,
+                googleBusy = googleBusy,
                 onGoogle = pickGoogle,
                 onEmail = {
                     prefillEmail = ""
@@ -383,6 +394,7 @@ fun rememberGoogleAccountPicker(onResult: (email: String?, failed: Boolean) -> U
 fun WelcomeScreen(
     posterUrls: List<String>,
     notice: String?,
+    googleBusy: Boolean,
     onGoogle: () -> Unit,
     onEmail: () -> Unit,
 ) {
@@ -438,6 +450,7 @@ fun WelcomeScreen(
                 modifier = Modifier.fadeUpIn(2),
                 text = "Continue with Google",
                 onClick = onGoogle,
+                loading = googleBusy,
                 container = Color.White,
                 contentColor = Color.Black,
                 leading = { GoogleLogo(Modifier.size(22.dp)) },
@@ -447,6 +460,7 @@ fun WelcomeScreen(
             Spacer(Modifier.height(16.dp))
             AuthButton(
                 modifier = Modifier.fadeUpIn(3),
+                enabled = !googleBusy,
                 text = "Continue with Email",
                 onClick = onEmail,
                 container = NetflixRed,

@@ -326,6 +326,16 @@ class ProfileManager private constructor(context: Context) {
     /** Raw saved profile list (used for backups). */
     fun exportProfilesJson(): String? = prefs.getString(KEY_PROFILES, null)
 
+    /** Restores a profile list written by [exportProfilesJson]. */
+    fun restoreProfilesJson(raw: String) {
+        val list = try {
+            json.decodeFromString<List<UserProfile>>(raw)
+        } catch (_: Exception) {
+            return
+        }
+        restoreProfiles(list)
+    }
+
     /** A different cloud account signed in: forget the previous account's profiles, PINs and unlocks. */
     fun resetForAccountSwitch() {
         saveProfiles(emptyList())

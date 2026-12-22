@@ -111,3 +111,7 @@ Legacy class names such as `EuthopiarApp` are intentionally kept; do not mass-re
 - With an empty local profile list, `buildLocalCloudProfiles` invented a `default_user` profile and pushed it, which could overwrite the account's real cloud profile. It now pushes nothing.
 - Editing the stand-in "Guest" silently did nothing; `updateProfile` now creates a real profile when the list is empty. `mergeRemoteProfiles` no longer crashes when every cloud row is deleted.
 - Account switch also clears synced/deleted profile ids and the sync cursor. On launch with no profile, a full cloud restore is tried before profile setup is offered.
+
+## v50: account switching and sign-in
+- Each account keeps one local backup (`files/account_backups/db_<userId>.db` + `profiles_<userId>.json`). Switching accounts backs up, wipes, then restores the incoming account's backup before the cloud merge. Never prune other accounts' backups or overwrite one with an empty profile list. If the backup fails, do not wipe.
+- Google button shows a spinner while signing in. A restored "signed in" stage is reset when signed out (was a black screen).

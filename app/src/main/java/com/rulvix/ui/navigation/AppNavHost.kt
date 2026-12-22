@@ -494,12 +494,22 @@ fun AppNavHost(
                     LaunchedEffect(Unit) {
                         // Signed in again. If the account brought no profile back, start profile setup
                         // instead of dropping the user into an empty "Guest" profile.
-                        if (profileManager.profiles.value.isEmpty()) {
-                            preferencesRepository.setFirstRunCompleted(false)
+                        // NonCancellable: changing either flag swaps this screen out, and both must be written.
+                        kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+                            if (profileManager.profiles.value.isEmpty()) {
+                                preferencesRepository.setFirstRunCompleted(false)
+                            }
+                            com.rulvix.ui.auth.LocalAccountStore.clearSignedOut(context)
                         }
-                        com.rulvix.ui.auth.LocalAccountStore.clearSignedOut(context)
                     }
-                    Box(modifier = Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black))
+                    Box(
+                        modifier = Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black),
+                        contentAlignment = androidx.compose.ui.Alignment.Center
+                    ) {
+                        androidx.compose.material3.CircularProgressIndicator(
+                            color = androidx.compose.ui.graphics.Color(0xFFE50914)
+                        )
+                    }
                 }
             }
             return@CompositionLocalProvider

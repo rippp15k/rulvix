@@ -352,38 +352,75 @@ class SupabaseSyncManager private constructor(
      * nothing is lost. Returns true when a different account took over (then local data is not merged
      * into the new account). The very first sign-in keeps guest data and merges it.
      */
-    private suspend fun prepareAccountOwner(newUserId: String): Boolean {
+    private suspend fun prepareAccountOwner(newUserId: String): Boolean = withContext(Dispatchers.IO) {
         val sp = context.getSharedPreferences("cloud_account_owner", android.content.Context.MODE_PRIVATE)
         val owner = sp.getString("user_id", null)
-        sp.edit().putString("user_id", newUserId).apply()
-        if (owner == null || owner == newUserId) return false
-        val saved = backupLocalData(owner)
-        if (saved) {
+        if (owner == null || owner == newUserId) {
+            sp.edit().putString("user_id", newUserId).apply()
+            // Same account with nothing on the phone: bring back its saved copy if there is one.
+            if (owner == newUserId && profileManager.profiles.value.isEmpty()) restoreLocalBackup(newUserId)
+            return@withContext false
+        }
+        if (backupLocalData(owner)) {
+            sp.edit().putString("user_id", newUserId).apply()
             playbackHistoryDao.deleteEverything()
             watchlistDao.deleteEverything()
             profileManager.resetForAccountSwitch()
             preferencesRepository.clearSupabaseSyncCache()
+            // Signing back into an account used on this phone restores it, even if the cloud copy is missing.
+            restoreLocalBackup(newUserId)
         }
-        return true
+        return@withContext true
     }
 
-    /** Copies the local database and profile list aside. Returns false when it could not be saved. */
+    /** One backup per account (database + profile list). Returns false when it could not be saved. */
     private fun backupLocalData(oldOwner: String): Boolean = try {
         val dir = java.io.File(context.filesDir, "account_backups").apply { mkdirs() }
-        val stamp = System.currentTimeMillis()
-        // Flush the write-ahead log so the copied file is complete.
-        db.openHelper.writableDatabase.query("PRAGMA wal_checkpoint(FULL)").use { it.moveToFirst() }
-        val dbFile = context.getDatabasePath("euthopiar_database")
-        if (dbFile.exists()) dbFile.copyTo(java.io.File(dir, "db_${oldOwner}_$stamp.db"), overwrite = true)
-        profileManager.exportProfilesJson()?.let {
-            java.io.File(dir, "profiles_${oldOwner}_$stamp.json").writeText(it)
+        val profilesJson = profileManager.exportProfilesJson()
+        // An empty phone never replaces a good backup.
+        if (profileManager.profiles.value.isNotEmpty() && profilesJson != null) {
+            // Flush the write-ahead log so the copied file is complete.
+            db.openHelper.writableDatabase.query("PRAGMA wal_checkpoint(FULL)").use { it.moveToFirst() }
+            val dbFile = context.getDatabasePath("euthopiar_database")
+            if (dbFile.exists()) dbFile.copyTo(java.io.File(dir, "db_$oldOwner.db"), overwrite = true)
+            java.io.File(dir, "profiles_$oldOwner.json").writeText(profilesJson)
         }
-        // Keep only the most recent backups.
-        dir.listFiles()?.sortedByDescending { it.lastModified() }?.drop(6)?.forEach { it.delete() }
         true
     } catch (e: Exception) {
         Log.e(TAG, "Backup before account switch failed", e)
         false
+    }
+
+    private fun restoreLocalBackup(owner: String) {
+        val dir = java.io.File(context.filesDir, "account_backups")
+        fun newest(prefix: String) =
+            dir.listFiles()?.filter { it.name.startsWith(prefix) }?.maxByOrNull { it.lastModified() }
+        try {
+            newest("profiles_$owner")?.let { profileManager.restoreProfilesJson(it.readText()) }
+            newest("db_$owner")?.let { file ->
+                val source = android.database.sqlite.SQLiteDatabase.openDatabase(
+                    file.path, null, android.database.sqlite.SQLiteDatabase.OPEN_READWRITE
+                )
+                try {
+                    db.runInTransaction {
+                        val target = db.openHelper.writableDatabase
+                        listOf("playback_history", "watchlist").forEach { table ->
+                            source.rawQuery("SELECT * FROM $table", null).use { cursor ->
+                                while (cursor.moveToNext()) {
+                                    val row = android.content.ContentValues()
+                                    android.database.DatabaseUtils.cursorRowToContentValues(cursor, row)
+                                    target.insert(table, android.database.sqlite.SQLiteDatabase.CONFLICT_REPLACE, row)
+                                }
+                            }
+                        }
+                    }
+                } finally {
+                    source.close()
+                }
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Restoring the account backup failed", e)
+        }
     }
 
     private suspend fun adoptSession(result: Result<SupabaseSession>): Result<SupabaseSession> {
