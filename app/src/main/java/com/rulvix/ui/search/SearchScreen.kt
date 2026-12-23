@@ -1253,7 +1253,7 @@ fun SearchScreen(
                                         val fallbackTop = countryTop.ifEmpty { cachedTrending }
                                         if (fallbackTop.isNotEmpty()) {
                                             item(key = "empty_top_results") {
-                                                PosterRow(title = "Top Results", items = fallbackTop.take(24), onClick = { onMediaClick(it) })
+                                                PosterRow(title = "Popular Right Now", items = fallbackTop.take(24), onClick = { onMediaClick(it) })
                                             }
                                         }
                                         genreRows.forEach { (label, rowItems) ->

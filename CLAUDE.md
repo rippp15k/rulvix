@@ -120,3 +120,8 @@ Legacy class names such as `EuthopiarApp` are intentionally kept; do not mass-re
 - Sign out only through `AppSignOut.start` / `SignOutDialog` (own scope, hard time limits, not dismissable while running). Do not call `SupabaseSyncManager.signOut` from a screen.
 - Haptics are enabled again (user request). This replaces any earlier "no haptics" rule.
 - Default press feedback lives in `ui/theme/PressIndication.kt`, provided in `Theme.kt`.
+
+## v52: search results
+- `collapseDuplicates` (in `ui/search/SearchRanking.kt`) shows each title once and hides extras such as "World Premiere" when the title itself is listed.
+- Words of four letters or fewer must match exactly in typo matching ("ejen" no longer matches "Ebenezer").
+- The fallback row under an empty result is "Popular Right Now", not "Top Results".
