@@ -1,5 +1,6 @@
 package com.rulvix
 
+import androidx.compose.runtime.collectAsState
 import android.Manifest
 import android.app.Activity
 import android.app.PendingIntent
@@ -182,6 +183,13 @@ class MainActivity : ComponentActivity() {
                     )
                 }
 
+                // The chooser sits above the whole app, so it has to leave as soon as the user signs out.
+                remember { com.rulvix.ui.auth.LocalAccountStore.loadSignedOut(applicationContext); true }
+                val signedOut by com.rulvix.ui.auth.LocalAccountStore.signedOut.collectAsState()
+                androidx.compose.runtime.LaunchedEffect(signedOut) {
+                    if (signedOut) showProfilePicker = false
+                }
+
                 androidx.compose.runtime.LaunchedEffect(showSplash) {
                     if (!showSplash) {
                         hasShownSplashInProcess = true
@@ -203,7 +211,7 @@ class MainActivity : ComponentActivity() {
                     AppNavHost(registry = PluginRegistry.Default)
 
                     com.rulvix.ui.profile.ProfilePickerOverlay(
-                        visible = showProfilePicker,
+                        visible = showProfilePicker && !signedOut,
                         onPicked = {
                             com.rulvix.ui.profile.ProfilePickerSession.markPicked(applicationContext)
                             showProfilePicker = false

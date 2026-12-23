@@ -125,3 +125,6 @@ Legacy class names such as `EuthopiarApp` are intentionally kept; do not mass-re
 - `collapseDuplicates` (in `ui/search/SearchRanking.kt`) shows each title once and hides extras such as "World Premiere" when the title itself is listed.
 - Words of four letters or fewer must match exactly in typo matching ("ejen" no longer matches "Ebenezer").
 - The fallback row under an empty result is "Popular Right Now", not "Top Results".
+
+## v53: sign out from the cold-start chooser
+- `ProfilePickerOverlay` in `MainActivity` sits above `AppNavHost`; it must stay hidden while signed out, or it covers the Welcome page.
